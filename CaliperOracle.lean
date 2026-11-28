@@ -10,6 +10,7 @@ import CaliperOracle.Lift
 import CaliperOracle.RO
 import CaliperOracle.Loop
 import CaliperOracle.Retry
+import CaliperOracle.Count
 
 /-! # CaliperOracle (prototype, `feat/oracles`), in progress. -/
 
