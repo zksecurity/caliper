@@ -10,6 +10,7 @@ import Caliper.Loop
 import Caliper.Geometric
 import Caliper.Retry
 import Caliper.Count
+import Caliper.Link
 import Caliper.Triple
 import Caliper.Builder
 import Caliper.Render

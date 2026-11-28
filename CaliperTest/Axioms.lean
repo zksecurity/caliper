@@ -205,5 +205,40 @@ open Caliper
 #print axioms CaliperExamples.ROReuse.sample2_spec_three
 #print axioms CaliperExamples.ROReuse.game_spec_three
 
+-- Caliper/Link
+#print axioms Stmt.subst_subst
+#print axioms Stmt.subst_unroll
+#print axioms Exec.transfer
+#print axioms Exec.subst_sim_track
+#print axioms Stmt.Bound.subst
+#print axioms Implements.pass
+#print axioms Implements.sum_pass
+#print axioms wpT_query_callExp
+#print axioms Implements.coupled
+#print axioms ProbTriple.subst'
+#print axioms ProbTriple.subst
+#print axioms ProbTriple.link
+#print axioms trace_record
+#print axioms wpT_record
+#print axioms Stmt.AdvContract.probTriple_record
+#print axioms HandlerTracks.of_dist
+#print axioms Exec.agree_of_answers
+
+-- Examples/Rewind
+#print axioms CaliperExamples.Rewind.logH_implements
+#print axioms CaliperExamples.Rewind.replayH_implements
+#print axioms CaliperExamples.Rewind.forkE_bound
+#print axioms CaliperExamples.Rewind.forkE_spec
+#print axioms CaliperExamples.Rewind.replay_fork_point
+#print axioms CaliperExamples.Rewind.forkE_forks
+#print axioms CaliperExamples.Rewind.forkE_dist
+#print axioms CaliperExamples.Rewind.toyA_fork_collision
+#print axioms CaliperExamples.Rewind.noForkE_toyA_agree
+
+-- Examples/Linking
+#print axioms CaliperExamples.Linking.saltH_implements
+#print axioms CaliperExamples.Linking.mixC_spec
+#print axioms CaliperExamples.Linking.mixC_link_spec
+
 -- Every theorem of the libraries
 #audit_axioms
