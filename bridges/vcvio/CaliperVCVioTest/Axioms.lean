@@ -12,16 +12,13 @@ Built by `lake build` (the `CaliperVCVioTest` library is a default target); alon
    of `[propext, Classical.choice, Quot.sound]`.
 2. `#audit_bridge_axioms` scans **every** theorem and definition declared in a
    `CaliperVCVio.*` module. It reports how many it checked and logs an error (failing the
-   build) if any of them depends on an axiom outside the standard three, except the explicitly
-   listed `SORRY:` theorems, which it reports separately.
+   build) if any of them depends on an axiom outside the standard three. There are no
+   exceptions: the one unproved statement, `ForkAdequacy`, is a `Prop`, not a theorem.
 -/
 
 namespace CaliperVCVio.Test
 
 open Lean Elab Command
-
-/-- The stated-but-unproved theorems (docstrings start with `SORRY:`). -/
-def allowedSorries : List Name := [``CaliperVCVio.fork_adequacy]
 
 /-- Scan every theorem and definition of the bridge for non-standard axioms. -/
 elab "#audit_bridge_axioms" : command => do
@@ -31,7 +28,6 @@ elab "#audit_bridge_axioms" : command => do
   let mut checkedDefs : ℕ := 0
   let mut modules : Std.HashSet Name := {}
   let mut bad : Array (Name × Array Name) := #[]
-  let mut sorried : Array Name := #[]
   for (name, ci) in env.constants.map₁.toList do
     let some idx := env.getModuleIdxFor? name | continue
     let mod := env.header.moduleNames[idx.toNat]!
@@ -42,13 +38,10 @@ elab "#audit_bridge_axioms" : command => do
     modules := modules.insert mod
     let axs ← liftCoreM (collectAxioms name)
     let extra := axs.filter (fun a => !std.contains a)
-    unless extra.isEmpty do
-      if allowedSorries.contains name then sorried := sorried.push name
-      else bad := bad.push (name, extra)
+    unless extra.isEmpty do bad := bad.push (name, extra)
   if bad.isEmpty then
     logInfo m!"checked {checked} theorems and {checkedDefs} definitions in {modules.size} \
-      CaliperVCVio modules: all depend only on propext, Classical.choice, Quot.sound, except \
-      the listed SORRY theorems {sorried.toList}"
+      CaliperVCVio modules: all depend only on propext, Classical.choice, Quot.sound"
   else
     logError m!"checked {checked} theorems in {modules.size} modules; non-standard axioms \
       in: {bad.toList}"
@@ -138,10 +131,9 @@ open Caliper CaliperVCVio
 #print axioms Example.prog_success_markov
 #print axioms Example.prog_queryBound
 #print axioms Example.world_eq
--- Fork (stated, `SORRY:`)
+-- Fork
 #print axioms wp_seededFork_le_seededForkRaw
 #print axioms lintegral_seededFork_le_seededForkRaw
-#print axioms fork_adequacy
 
 -- Every theorem of the bridge
 #audit_bridge_axioms

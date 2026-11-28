@@ -33,7 +33,7 @@ We start with the machine and its resource bounds, then write programs and state
 | [Uniform.lean](../Caliper/Uniform.lean) | The uniform word law `uniformPMF`, the tape samplers `uniformImpl`/`uniformCursor`, and the draw rule `ProbTriple.rand` |
 | [Lift.lean](../Caliper/Lift.lean) | Sub-oracle embeddings (`Embed`), spec transfer between oracle worlds (`ProbTriple.lift`, `TripleD.lift`), and data refinement (`ProbTriple.abstract`) |
 | [Loop.lean](../Caliper/Loop.lean) | Loop unfolding and truncation, the Park loop rule `ProbTripleE.whileNZ`, `whileNZ_measure`, `whileNZ_geom` |
-| [RO.lean](../Examples/RO.lean) | The lazily sampled programmable random oracle `lazyRO`, a real hash `realHash`, and the seeded executable `lazyROD` |
+| [RO.lean](../CaliperExamples/RO.lean) | The lazily sampled programmable random oracle `lazyRO`, a real hash `realHash`, and the seeded executable `lazyROD` |
 | [Geometric.lean](../Caliper/Geometric.lean), [Retry.lean](../Caliper/Retry.lean) | Unbounded retry, the exact geometric runtime law, almost-sure termination, exact expected time, and exact runs on fixed tapes |
 | [Count.lean](../Caliper/Count.lean) | Query counts and expected call counts from a time bound |
 | [Link.lean](../Caliper/Link.lean) | Linking: handlers substituting Caliper code for an oracle port (`Stmt.subst`, `Stmt.link`), footprints, `HandlerSafe`/`Implements`, the coupling `Implements.coupled`, spec and time transfer (`ProbTriple.subst`, `ProbTriple.link`, `Implements.sum_pass`), answer logs (`Impl.record`), adversary contracts (`Stmt.AdvContract`) |

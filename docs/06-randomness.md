@@ -98,7 +98,7 @@ A tape without any zero never terminates (`retryZero_no_zero`, `run_retryZero_no
 
 With one-bit words each attempt succeeds with probability $1/2$.
 We expect two attempts, each costing one call and one branch; hence the expected unit cost is four.
-These runnable examples from [CaliperExamples/Retry.lean](../Examples/Retry.lean) check the expectation and replay a fixed tape with three failures followed by a success:
+These runnable examples from [CaliperExamples/Retry.lean](../CaliperExamples/Retry.lean) check the expectation and replay a fixed tape with three failures followed by a success:
 
 ```lean
 example :
@@ -115,7 +115,7 @@ example : (run tapeSpec .unit (tapeD fun i => if i < 3 then (1 : Word 1) else 0)
 
 The replay returns result zero, leaves the cursor at four, takes eight time units, and allocates no buffers.
 Its fixed cost and the expected cost answer different questions.
-[CaliperExamples/Composition.lean](../Examples/Composition.lean) composes the retry with one more draw: expected costs add (`retry_then_sample`, expected time `5`), and the draw after a random-length retry is uniform with nothing conditioned on termination (`retry_then_sample_uniform`).
+[CaliperExamples/Composition.lean](../CaliperExamples/Composition.lean) composes the retry with one more draw: expected costs add (`retry_then_sample`, expected time `5`), and the draw after a random-length retry is uniform with nothing conditioned on termination (`retry_then_sample_uniform`).
 
 The top-level `CaliperExamples` Lake library is a default build target and an explicit CI target.
 It checks fixed-tape replay and proves probability and resource statements.

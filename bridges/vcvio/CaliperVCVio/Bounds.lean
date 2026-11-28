@@ -95,7 +95,7 @@ theorem denote_cps {γ : Type} : ∀ (n B : ℕ) (c : Stmt ι w) (s : State w)
         exact (hsome _ _ h.2.2.2).mono (by simp)
       · exact stop_cps B k N hBN hnone
     | seq c₁ c₂ =>
-      simp only [denote, OptionT.run_bind, Option.elimM, bind_assoc]
+      simp only [denote, denoteWith, OptionT.run_bind, Option.elimM, bind_assoc]
       refine ih B c₁ s _ N hBN (by simpa using hnone) ?_
       rintro τ₁ ⟨s₁, t₁, d₁, p₁⟩ ht₁
       simp only [Option.elim, bind_assoc] at ht₁ ⊢
@@ -118,7 +118,7 @@ theorem denote_cps {γ : Type} : ∀ (n B : ℕ) (c : Stmt ι w) (s : State w)
             hsome τ (s', C.branch + t, d, p) (by simp; omega)
       · exact stop_cps B k N hBN hnone
     | whileNZ g cc b =>
-      simp only [denote, OptionT.run_bind, Option.elimM, bind_assoc]
+      simp only [denote, denoteWith, OptionT.run_bind, Option.elimM, bind_assoc]
       refine ih B g s _ N hBN (by simpa using hnone) ?_
       rintro τg ⟨s₁, tg, dg, pg⟩ htg
       simp only [Option.elim] at htg ⊢

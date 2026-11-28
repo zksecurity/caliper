@@ -7,9 +7,10 @@ Caliper links Caliper code in for an oracle (`Stmt.subst`, `Stmt.link`, `Caliper
 every call site `dsts ← k(args)` of a `κ` port is replaced by handler code over `ι`. On the
 VCVio side, answering an oracle by other code is `simulateQ`.
 
-* `denoteWith Q`: the denotation with the meaning of a call site given by `Q` (fuel, clock,
-  call site, state), every other instruction as in `denote`. `denote_eq_denoteWith`: with the
-  query arm of `denote` itself, it *is* `denote`.
+* `denoteWith Q` (`Denote.lean`): the denotation with the meaning of a call site given by `Q`
+  (fuel, clock, call site, state). `denote` is `denoteWith` at the query arm, so the two share
+  one recursion and one set of cost rules; `denote_eq_denoteWith` restates that at
+  `denoteQuery`.
 * `denote_subst`: **the denotation of substituted code is the denotation of the original with
   each call site denoted by the denoted handler code**, on the same clock: handler instructions
   are charged against the budget like any code (oracles stay computationally magic: a call
@@ -31,66 +32,6 @@ namespace CaliperVCVio
 open Caliper
 
 variable {ι κ : Type} {w : ℕ}
-
-/-- The meaning of a call site: fuel, clock, port, destinations, arguments, state. -/
-abbrev CallDen (S : OSpec ι) (κ : Type) (w : ℕ) : Type :=
-  ℕ → ℕ → κ → List Reg → List Reg → State w → Den S w (Res ι w)
-
-/-- **The denotation with a given meaning of call sites.** Every other arm is `denote`'s. -/
-def denoteWith (S : OSpec ι) (C : CostModel) (Q : CallDen S κ w) :
-    ℕ → ℕ → Stmt κ w → State w → Den S w (Res ι w)
-  | 0, _, _, _ => stop S
-  | f + 1, B, c, s =>
-    match c with
-    | .skip => pure ([], s, 0, 0, 0)
-    | .seq c₁ c₂ => do
-        let (τ₁, s₁, t₁, d₁, p₁) ← denoteWith S C Q f B c₁ s
-        let (τ₂, s₂, t₂, d₂, p₂) ← denoteWith S C Q f (B - t₁) c₂ s₁
-        pure (τ₁ ++ τ₂, s₂, t₁ + t₂, d₁ + d₂, max p₁ (d₁ + p₂))
-    | .imm d v => tick S B C.imm (s.setReg d v) 0 0
-    | .query k dsts args => Q (f + 1) B k dsts args s
-    | .mov d a => tick S B C.mov (s.setReg d (s.regs a)) 0 0
-    | .un op d a => tick S B (C.un op) (s.setReg d (op.eval (s.regs a))) 0 0
-    | .bin op d a b => tick S B (C.bin op) (s.setReg d (op.eval (s.regs a) (s.regs b))) 0 0
-    | .memAlloc b n =>
-        tick S B (C.memAlloc + (s.regs n).toNat * C.allocPerWord)
-          (s.allocBuf b (s.regs n).toNat) (((s.regs n).toNat : ℤ) - (s.caps b : ℤ))
-          (max (((s.regs n).toNat : ℤ) - (s.caps b : ℤ)) 0)
-    | .memAllocI b n =>
-        tick S B (C.memAlloc + n * C.allocPerWord) (s.allocBuf b n)
-          ((n : ℤ) - (s.caps b : ℤ)) (max ((n : ℤ) - (s.caps b : ℤ)) 0)
-    | .memFree b => tick S B C.memFree (s.allocBuf b 0) (-(s.caps b : ℤ)) 0
-    | .memLen d b => tick S B C.memLen (s.setReg d (BitVec.ofNat w (s.bufs b).size)) 0 0
-    | .memLoad d b i =>
-        if h : (s.regs i).toNat < (s.bufs b).size then
-          tick S B C.memLoad (s.setReg d (s.bufs b)[(s.regs i).toNat]) 0 0
-        else stop S
-    | .memStore b i src =>
-        if h : (s.regs i).toNat < (s.bufs b).size then
-          tick S B C.memStore (s.setBuf b ((s.bufs b).set (s.regs i).toNat (s.regs src) h)) 0 0
-        else stop S
-    | .memPush b src =>
-        if (s.bufs b).size < s.caps b then
-          tick S B C.memPush (s.setBuf b ((s.bufs b).push (s.regs src))) 0 0
-        else stop S
-    | .memPop b => tick S B C.memPop (s.setBuf b (s.bufs b).pop) 0 0
-    | .ifNZ c thn els =>
-        if C.branch ≤ B then do
-          let (τ, s', t, d, p) ←
-            denoteWith S C Q f (B - C.branch) (if s.regs c = 0 then els else thn) s
-          pure (τ, s', C.branch + t, d, p)
-        else stop S
-    | .whileNZ g cc b => do
-        let (τg, s₁, tg, dg, pg) ← denoteWith S C Q f B g s
-        if C.branch ≤ B - tg then
-          if s₁.regs cc = 0 then pure (τg, s₁, tg + C.branch, dg, pg)
-          else do
-            let (τb, s₂, tb, db, pb) ← denoteWith S C Q f (B - tg - C.branch) b s₁
-            let (τl, s₃, tl, dl, pl) ←
-              denoteWith S C Q f (B - tg - C.branch - tb) (.whileNZ g cc b) s₂
-            pure (τg ++ τb ++ τl, s₃, tg + C.branch + tb + tl, dg + db + dl,
-              max pg (dg + max pb (db + pl)))
-        else stop S
 
 variable {S : OSpec ι} {C : CostModel}
 
@@ -136,9 +77,9 @@ theorem denote_subst (h : Handler ι κ w) :
       rw [ih]
     | _ => rfl
 
-/-- The query arm of `denote`, as a call-site meaning. -/
-def denoteQuery (S : OSpec ι) (C : CostModel) : CallDen S ι w :=
-  fun n B o dsts args s => denote S C n B (.query o dsts args) s
+/-- The query arm of `denote`, as a call-site meaning (`queryArm`, under its Link name). -/
+abbrev denoteQuery (S : OSpec ι) (C : CostModel) : CallDen S ι w := fun n B o dsts args s =>
+  denote S C n B (.query o dsts args) s
 
 /-- **With `denote`'s own query arm, `denoteWith` is `denote`.** -/
 theorem denote_eq_denoteWith (n B : ℕ) (c : Stmt ι w) (s : State w) :

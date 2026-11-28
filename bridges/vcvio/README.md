@@ -45,7 +45,7 @@ against VCVio's random oracle) and the axiom audit.
 | Module | Content |
 |---|---|
 | `Spec` | `S.toSpec w`, `rawSpec`, `implEquivRaw` (Caliper `Impl` = VCVio `QueryImpl`, `rfl`), `Impl.toQueryImpl`, `toPMF` (measure-free fold of `ProbComp`), `ofHandler`, `ofHandler'`, `toPMF_simulateQ` |
-| `Denote` | `denote S C fuel B c s : OptionT (OracleComp (S.toSpec w)) (Transcript × Outcome)`: the clocked, fuelled denotation; every call costs exactly `1` |
+| `Denote` | `denote S C fuel B c s : OptionT (OracleComp (S.toSpec w)) (Transcript × Outcome)`: the clocked, fuelled denotation; every call costs exactly `1`. It is `denoteWith` (call sites given as a parameter) at the query arm `queryArm` |
 | `Walk` | the replay handler; `walk_denote_iff` (walking the denotation = Caliper's `run` against the replay `DImpl`, within the clock); soundness, completeness, monotonicity; `run_complete_fuel` |
 | `Adequacy` | `law_eq_tsum_trace`, `adequacy`, `adequacy_fuel`, `denoteLaw_mono`, Markov truncation |
 | `EvalDist` | `evalDist_eq_toPMF`, `adequacy_evalDist(_fuel)`, `runOpt` (failure as VCVio `OptionT`), `getD` soundness, support glue |
@@ -54,7 +54,7 @@ against VCVio's random oracle) and the axiom audit.
 | `Lift` | `SubSpec`s of interfaces, `Embed.toRaw_step`, `denote_mapO` (`Stmt.mapO` = `liftComp`), `sumWords`, `ofHandler_sumWords` (`Impl.sum` = `parallelStateT`) |
 | `Tape` | the tape port = `$ᵗ BitVec w` as a `StateT Unit` handler |
 | `Link` | `denote_subst`, `denote_link`, `denote_subst_factor` (with non-vacuity witnesses): the denotation of linked code |
-| `Fork` | instances for the fork lemmas, `seededForkRaw`, `wp_seededFork_le_seededForkRaw`, `fork_adequacy` (stated) |
+| `Fork` | instances for the fork lemmas, `seededForkRaw`, `wp_seededFork_le_seededForkRaw`, `ForkAdequacy` (a named proposition, not proved) |
 | `Example` | the worked example |
 | `CaliperVCVioTest/Axioms` | `#print axioms` of the headline theorems, and a scan of every bridge theorem |
 
@@ -150,21 +150,26 @@ VCVio query bound. A user counter oracle next to the random oracle: `world_eq`
 
 ## What is stated but not proved
 
-- `fork_adequacy` (`Fork.lean`, docstring starts with `SORRY:`): the two-stage rewinding
-  experiment whose law Caliper's extractor has (`CaliperExamples.Rewind.forkE_dist`) equals the
-  `𝒟`-expectation of VCVio's unfiltered seeded fork (`seededForkRaw`) of the adversary's clocked
-  denotation, for interfaces whose ports take no argument words (the relay pattern). The plan is
-  in the docstring: adequacy per stage, VCVio's seed-averaging, truncation of the seed at the
-  fork point, Fubini. Proved alongside it: `wp_seededFork_le_seededForkRaw` (and its `𝒟` form):
-  for every nonnegative observable, `seededFork`'s success expectation is at most the raw fork's,
-  so VCVio's forking lower bound (`le_prEvent_isSome_seededFork_sq`) is a lower bound on the raw
-  fork and, through `fork_adequacy`, on the Caliper experiment.
+- `ForkAdequacy` (`Fork.lean`) is a `Prop`, not a theorem, so nothing in the bridge rests on it
+  and the axiom audit has no exceptions. It says that the two-stage rewinding experiment whose
+  law Caliper's extractor has (`CaliperExamples.Rewind.forkE_dist`) equals the `𝒟`-expectation
+  of VCVio's unfiltered seeded fork (`seededForkRaw`) of the adversary's clocked denotation, for
+  interfaces whose ports take no argument words and answer one word (the relay pattern). The
+  example's `advSpec 0` qualifies; its `toyA` hashes a register, so it does not. The proof plan
+  is in the docstring. It works on successful transcripts only, because the worst-case time
+  hypothesis bounds terminating runs and says nothing about runs that never finish.
+- Proved alongside it: `wp_seededFork_le_seededForkRaw` (and its `𝒟` form). For every
+  nonnegative observable, `seededFork`'s success expectation is at most the raw fork's with the
+  same observable. Transferring VCVio's forking lower bound (`le_prEvent_isSome_seededFork_sq`,
+  about `isSome` of the filtered fork) to the Caliper experiment needs, besides a proof of
+  `ForkAdequacy`, a classifier that returns `none` on a failed denotation, so that an accepted
+  pair has two successful runs.
 
 ## Notes and risks
 
 - **Library names.** Caliper's examples library is `CaliperExamples`, not `Examples`, because
   VCVio also has a library named `Examples`; a package requiring both could not import Caliper's
-  examples under that name. `fork_adequacy` is stated for the generic two-stage experiment; its
+  examples under that name. `ForkAdequacy` is stated for the generic two-stage experiment; its
   instantiation at `CaliperExamples.Rewind.forkE` waits on its proof.
 - **Semantic styles.** VCVio is Measure-valued and forbids PMF; Caliper is PMF/`tsum`. The single
   crossing point is `evalDist_eq_toPMF`. `evalDist`/`EvalDistSemantics` come from PolyFun, so a

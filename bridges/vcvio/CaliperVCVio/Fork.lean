@@ -22,16 +22,19 @@ and answer one word (`OneWordPorts`; the adversary interface `advSpec 0` of the 
 * `seededForkRaw` is `seededFork` without its filters (the first run picks a fork point; the
   fresh answer differs from the old one; the second run picks the same fork point), returning
   both runs. `wp_seededFork_le_seededForkRaw` (proved): for every nonnegative observable, the
-  expectation on `seededFork`'s successes is at most the expectation on the raw fork, so
-  VCVio's lower bounds (`le_prEvent_isSome_seededFork_sq`) bound the raw fork from below;
-* `fork_adequacy` (**stated, not proved**, see its `SORRY:` docstring): the two-stage Caliper
-  experiment equals the `𝒟`-expectation of the raw seeded fork of the adversary's clocked
-  denotation, at the fork point "last query to the fork port".
+  expectation on `seededFork`'s successes is at most the expectation on the raw fork. VCVio's
+  lower bounds (`le_prEvent_isSome_seededFork_sq`) bound the raw fork from below once the
+  classifier rejects failed runs (see `ForkAdequacy`);
+* `ForkAdequacy` (**a named proposition, not proved**; see its docstring): the two-stage
+  Caliper experiment equals the `𝒟`-expectation of the raw seeded fork of the adversary's
+  clocked denotation, at the fork point "last query to the fork port". It is stated as a `Prop`
+  so that no bridge theorem rests on it unproved.
 
 Instantiated at the example's interface (`advSpec 0`, fork port `hash`), the left-hand side is
 the right-hand side of `CaliperExamples.Rewind.forkE_dist` (with `replayAt .hash` for the
-example's `replayImpl`), so the two theorems together relate the Caliper extractor to VCVio's
-seeded fork. The instantiation is not formalized here; it waits on `fork_adequacy` itself.
+example's `replayImpl`), so `forkE_dist` and a proof of `ForkAdequacy` together would relate
+the Caliper extractor to VCVio's seeded fork. The instantiation is not formalized here; it waits
+on that proof.
 
 The instances the fork lemmas need are provided for Caliper interfaces: `DecidableEq` of the
 index (`instDecidableEqQ`), `Fintype`/`DecidableEq`/`Inhabited` ranges (`Spec.lean`),
@@ -143,8 +146,9 @@ def seededForkRaw {ι' α : Type} [DecidableEq ι'] {spec : OracleSpec ι'}
 nonnegative observable `g` of the two runs, the expectation of `g` on `seededFork`'s successes
 is at most its expectation on `seededForkRaw` with the same fork index (`none` read as `0`):
 `seededFork` runs the same seed, first run, fresh answer and second run, and only discards
-outcomes. So a VCVio lower bound on the filtered fork (e.g. `le_prEvent_isSome_seededFork_sq`)
-is a lower bound on the raw fork, hence, through `fork_adequacy`, on the Caliper experiment. -/
+outcomes. A VCVio lower bound on the filtered fork's `isSome`
+(`le_prEvent_isSome_seededFork_sq`) bounds `g` on the raw fork only where acceptance implies
+`g = 1`, which for `forkObs` needs a classifier that rejects failed runs (see `ForkAdequacy`). -/
 theorem wp_seededFork_le_seededForkRaw {ι' α : Type} [DecidableEq ι'] {spec : OracleSpec ι'}
     [∀ i, SampleableType (spec.Range i)] [∀ i, DecidableEq (spec.Range i)] [unifSpec ⊂ₒ spec]
     [OracleSpec.AnswerMeasure spec] (main : OracleComp spec α) (qb : ι' → ℕ) (js : List ι')
@@ -168,7 +172,7 @@ theorem wp_seededFork_le_seededForkRaw {ι' α : Type} [DecidableEq ι'] {spec :
       refine OracleComp.ProgramLogic.wp_mono _ fun x₂ => ?_
       split <;> simp
 
-/-- `wp_seededFork_le_seededForkRaw` in the `𝒟`-integral form of `fork_adequacy`'s right side. -/
+/-- `wp_seededFork_le_seededForkRaw` in the `𝒟`-integral form of `ForkAdequacy`'s right side. -/
 theorem lintegral_seededFork_le_seededForkRaw {ι' α : Type} [DecidableEq ι']
     {spec : OracleSpec ι'} [∀ i, SampleableType (spec.Range i)] [∀ i, DecidableEq (spec.Range i)]
     [unifSpec ⊂ₒ spec] [OracleSpec.AnswerMeasure spec]
@@ -187,36 +191,64 @@ def forkObs (f : Outcome w → Outcome w → ℝ≥0∞) : Option (Res ι w) × 
   | (some (_, r₁), some (_, r₂)) => f r₁ r₂
   | _ => 0
 
-/-- SORRY: **Fork adequacy.** For adversary code `A` over an interface whose ports take no
-argument words and answer one word, with worst-case time at most `TA` on every answer sequence,
-the two-stage Caliper experiment (run `A` against fresh answers with a capacity-`TA` log, then
-run `A` again from the same start against the replaying oracle forking at `fp`) has exactly the
-`𝒟`-expectation of VCVio's unfiltered seeded fork of `A`'s clocked denotation, with budget `TA`
-per index on all ports `js`, forking index `fp` at the last `fp` query of the first run.
+/-- **Fork adequacy, as a named proposition (not proved).** For adversary code `A` over an
+interface whose ports take no argument words and answer one word, with every terminating run
+taking time at most `TA`, the two-stage Caliper experiment (run `A` against fresh answers with a
+capacity-`TA` log, then run `A` again from the same start against the replaying oracle forking
+at `fp`) has exactly the `𝒟`-expectation of VCVio's unfiltered seeded fork of `A`'s clocked
+denotation, with budget `TA` per index on all ports `js`, forking index `fp` at the last `fp`
+query of the first run.
 
-Plan (not yet proved):
-1. `adequacy_fuel` (proved) turns each stage into the law of the clocked denotation under
-   `simulateQ`; under the worst-case bound `hT` the clock and the log capacity are never hit,
-   so `Impl.record`'s abort branch has mass zero.
-2. Seeded first run: `generateSeed` followed by `seededOracle` has the law of fresh uniform
+It is a `Prop`, not a theorem, so that nothing importing the bridge can use it unproved: a
+result that needs it takes `ForkAdequacy …` as a hypothesis, and the hypothesis shows in its
+statement.
+
+Plan for a proof:
+1. Work on successful transcripts only. `hT` bounds terminating runs, not unfinished ones: a
+   program that queries forever has no terminating run, so it meets `hT` even at `TA = 0`, and
+   the capacity-`TA` recorder aborts on it. Both sides give such paths weight zero (`f` is read
+   only on two successes, `forkObs` is `0` otherwise), so the plan never needs the recorder's
+   abort branch to have mass zero. On a terminating transcript, `Exec.length_le_time` and `hT`
+   keep every per-port count within `TA`, so `wpT_record` replaces the recorder by `freshImpl`
+   and its log by the transcript's answers there.
+2. `adequacy_fuel` (proved) turns each stage, restricted to runs with time `≤ TA`, into the law
+   of the clocked denotation under `simulateQ`.
+3. Seeded first run: `generateSeed` followed by `seededOracle` has the law of fresh uniform
    answers jointly with the consumed prefix of the seed (VCVio: the seed-averaged run has the
-   law of `main`); the consumed prefix is the record's answer log.
-3. Seeded second run: the seed truncated at `lastAt fp` with a fresh `u` answers the first
-   `len - 1` queries of `fp` from the log and the rest freshly (`replayAt`'s `fp` branch); the
+   law of `main`); on a successful run the consumed prefix is the answer log.
+4. Seeded second run: the seed truncated at `lastAt fp` with a fresh `u` answers the first
+   `len - 1` queries of `fp` from the log and the rest freshly (`replayAt`'s `fp` branch). The
    other ports' seed beyond the consumed prefix is independent of the first run, hence equal in
-   law to `replayAt`'s fresh answers after the log.
-4. Combine by Fubini over the seed (`tsum` reindexing through `evalDist_eq_toPMF`). -/
-theorem fork_adequacy [DecidableEq ι] (S : OSpec ι) (hS : OneWordPorts S) (C : CostModel)
-    (hbr : 1 ≤ C.branch) (A : Stmt ι w) (s : State w) (TA : ℕ)
-    (hT : ∀ τ s' t d p, Exec S C A s τ s' t d p → t ≤ TA) (fp : ι) (js : List ι)
-    (hjs : ∀ o, o ∈ js) (hnd : js.Nodup) (f : Outcome w → Outcome w → ℝ≥0∞)
-    [MeasurableSpace (Option (Res ι w) × Option (Res ι w))]
-    [DiscreteMeasurableSpace (Option (Res ι w) × Option (Res ι w))]
-    {n : ℕ} (hn : A.depth + TA + 1 ≤ n) :
+   law to `replayAt`'s fresh answers after the log. Under adaptive port selection this
+   conditional freshness is the substantive obligation.
+5. Combine by Fubini over the seed (`tsum` reindexing through `evalDist_eq_toPMF`).
+
+**Transferring VCVio's lower bound needs a success classifier.** `wp_seededFork_le_seededForkRaw`
+compares the *same* observable on both sides. VCVio's `le_prEvent_isSome_seededFork_sq` bounds
+`isSome` of the filtered fork, which counts an accepted pair even when an inner denotation
+failed, whereas `forkObs` pays `0` there. To bound the Caliper experiment from below, choose the
+classifier `cf` to return `none` on a failed denotation (and on any run outside the intended
+fork), agreeing with `lastAt fp` on successful runs. Then an accepted pair has two successful
+runs, so `isSome` is below `forkObs 1` on `seededFork`'s outcomes, and the chain
+`seededFork → seededForkRaw → ForkAdequacy` goes through.
+
+**Scope.** Zero-argument, one-word ports only: VCVio's seeds and budgets are per input point,
+so a fork at "the last query of a port" is a fork at one VCVio index only for such ports. The
+example's `advSpec 0` qualifies. Its `toyA` (`CaliperExamples/Rewind.lean`) hashes a register,
+so it runs at `advSpec 1` and is outside this statement. -/
+def ForkAdequacy [DecidableEq ι] (S : OSpec ι) (hS : OneWordPorts S) (C : CostModel)
+    (A : Stmt ι w) (s : State w) (TA : ℕ) (fp : ι) (js : List ι)
+    (f : Outcome w → Outcome w → ℝ≥0∞)
+    [MeasurableSpace (Option (Res ι w) × Option (Res ι w))] : Prop :=
+  ∀ {n : ℕ}, A.depth + TA + 1 ≤ n →
     wp S (freshImpl.record (fun _ => TA)) C A s ((), fun _ => []) (fun r₁ L =>
         wp S (replayAt fp) C A s (ReplayLog.ofLog L.2) (fun r₂ _ => f r₁ r₂)) =
       ∫⁻ z, forkObs f z ∂𝒟[seededForkRaw (advMain S C n TA A s) (fun _ => TA)
-        (js.map fun o => .inr (portQ S hS o)) (.inr (portQ S hS fp)) (lastAt fp)] := by
-  sorry
+        (js.map fun o => .inr (portQ S hS o)) (.inr (portQ S hS fp)) (lastAt fp)]
+
+/-- The side conditions under which `ForkAdequacy` is conjectured to hold. -/
+def ForkAdequacy.Hyps (S : OSpec ι) (C : CostModel) (A : Stmt ι w) (s : State w) (TA : ℕ)
+    (js : List ι) : Prop :=
+  1 ≤ C.branch ∧ (∀ τ s' t d p, Exec S C A s τ s' t d p → t ≤ TA) ∧ (∀ o, o ∈ js) ∧ js.Nodup
 
 end CaliperVCVio

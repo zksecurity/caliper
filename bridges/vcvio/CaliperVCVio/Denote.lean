@@ -47,24 +47,33 @@ def tick (S : OSpec ι) (B cost : ℕ) (s' : State w) (d p : ℤ) : Den S w (Res
 /-- A program fault, clock-out or fuel-out. -/
 def stop (S : OSpec ι) {α : Type} : Den S w α := OptionT.mk (pure none)
 
-/-- **The denotation.** Every arm is the matching `Exec` rule (and `run` arm) read as a `Den`
-action, plus the clock check. A call costs exactly `1`. -/
-def denote (S : OSpec ι) (C : CostModel) : ℕ → ℕ → Stmt ι w → State w → Den S w (Res ι w)
+/-- **The query arm**: the arity checks and the clock, then one `ask`; a call costs `1`. -/
+def queryArm (S : OSpec ι) (B : ℕ) (o : ι) (dsts args : List Reg) (s : State w) :
+    Den S w (Res ι w) :=
+  if h : args.length = S.dom o ∧ dsts.length = S.cod o ∧ dsts.Nodup ∧ 1 ≤ B
+  then do
+    let a ← ask S ⟨o, ⟨args.map s.regs, by rw [List.length_map]; exact h.1⟩⟩
+    pure ([⟨o, args.map s.regs, a.toList⟩], s.setRegs dsts a.toList, 1, 0, 0)
+  else stop S
+
+/-- The meaning of a call site: fuel, clock, port, destinations, arguments, state. -/
+abbrev CallDen (S : OSpec ι) (κ : Type) (w : ℕ) : Type :=
+  ℕ → ℕ → κ → List Reg → List Reg → State w → Den S w (Res ι w)
+
+/-- **The denotation with a given meaning of call sites** `Q`; every other arm is the matching
+`Exec` rule read as a `Den` action, plus the clock check. -/
+def denoteWith (S : OSpec ι) (C : CostModel) (Q : CallDen S κ w) :
+    ℕ → ℕ → Stmt κ w → State w → Den S w (Res ι w)
   | 0, _, _, _ => stop S
   | f + 1, B, c, s =>
     match c with
     | .skip => pure ([], s, 0, 0, 0)
     | .seq c₁ c₂ => do
-        let (τ₁, s₁, t₁, d₁, p₁) ← denote S C f B c₁ s
-        let (τ₂, s₂, t₂, d₂, p₂) ← denote S C f (B - t₁) c₂ s₁
+        let (τ₁, s₁, t₁, d₁, p₁) ← denoteWith S C Q f B c₁ s
+        let (τ₂, s₂, t₂, d₂, p₂) ← denoteWith S C Q f (B - t₁) c₂ s₁
         pure (τ₁ ++ τ₂, s₂, t₁ + t₂, d₁ + d₂, max p₁ (d₁ + p₂))
     | .imm d v => tick S B C.imm (s.setReg d v) 0 0
-    | .query o dsts args =>
-        if h : args.length = S.dom o ∧ dsts.length = S.cod o ∧ dsts.Nodup ∧ 1 ≤ B
-        then do
-          let a ← ask S ⟨o, ⟨args.map s.regs, by rw [List.length_map]; exact h.1⟩⟩
-          pure ([⟨o, args.map s.regs, a.toList⟩], s.setRegs dsts a.toList, 1, 0, 0)
-        else stop S
+    | .query k dsts args => Q (f + 1) B k dsts args s
     | .mov d a => tick S B C.mov (s.setReg d (s.regs a)) 0 0
     | .un op d a => tick S B (C.un op) (s.setReg d (op.eval (s.regs a))) 0 0
     | .bin op d a b => tick S B (C.bin op) (s.setReg d (op.eval (s.regs a) (s.regs b))) 0 0
@@ -92,19 +101,27 @@ def denote (S : OSpec ι) (C : CostModel) : ℕ → ℕ → Stmt ι w → State 
     | .memPop b => tick S B C.memPop (s.setBuf b (s.bufs b).pop) 0 0
     | .ifNZ c thn els =>
         if C.branch ≤ B then do
-          let (τ, s', t, d, p) ← denote S C f (B - C.branch) (if s.regs c = 0 then els else thn) s
+          let (τ, s', t, d, p) ←
+            denoteWith S C Q f (B - C.branch) (if s.regs c = 0 then els else thn) s
           pure (τ, s', C.branch + t, d, p)
         else stop S
     | .whileNZ g cc b => do
-        let (τg, s₁, tg, dg, pg) ← denote S C f B g s
+        let (τg, s₁, tg, dg, pg) ← denoteWith S C Q f B g s
         if C.branch ≤ B - tg then
           if s₁.regs cc = 0 then pure (τg, s₁, tg + C.branch, dg, pg)
           else do
-            let (τb, s₂, tb, db, pb) ← denote S C f (B - tg - C.branch) b s₁
-            let (τl, s₃, tl, dl, pl) ← denote S C f (B - tg - C.branch - tb) (.whileNZ g cc b) s₂
+            let (τb, s₂, tb, db, pb) ← denoteWith S C Q f (B - tg - C.branch) b s₁
+            let (τl, s₃, tl, dl, pl) ←
+              denoteWith S C Q f (B - tg - C.branch - tb) (.whileNZ g cc b) s₂
             pure (τg ++ τb ++ τl, s₃, tg + C.branch + tb + tl, dg + db + dl,
               max pg (dg + max pb (db + pl)))
         else stop S
+
+/-- **The denotation.** `denoteWith` with the query arm: every arm is the matching `Exec` rule
+(and `run` arm) read as a `Den` action, plus the clock check. Linking (`Link.lean`) reuses the
+same recursion with call sites denoted by handler code, so the cost rules live in one place. -/
+abbrev denote (S : OSpec ι) (C : CostModel) : ℕ → ℕ → Stmt ι w → State w → Den S w (Res ι w) :=
+  denoteWith S C (fun _ B o dsts args s => queryArm S B o dsts args s)
 
 section denote_lemmas
 variable {S : OSpec ι} {C : CostModel}
@@ -121,7 +138,7 @@ theorem denote_query (f B : ℕ) (o : ι) (dsts args : List Reg) (s : State w) :
             Res ι w)) <$>
         ask S ⟨o, ⟨args.map s.regs, by rw [List.length_map]; exact h.1⟩⟩
       else stop S := by
-  simp only [denote, map_eq_pure_bind]
+  simp only [denote, denoteWith, queryArm, map_eq_pure_bind]
 
 end denote_lemmas
 

@@ -129,7 +129,7 @@ theorem denote_cpsP {γ : Type} : ∀ (n B : ℕ) (c : Stmt ι w) (s : State w)
           · simpa [atPort, ho] using hs
       · exact stop_cpsP o k N K hnone
     | seq c₁ c₂ =>
-      simp only [denote, OptionT.run_bind, Option.elimM, bind_assoc]
+      simp only [denote, denoteWith, OptionT.run_bind, Option.elimM, bind_assoc]
       refine ih B c₁ s _ N K hKN (fun τ m hm => hR τ m (.seq_left hm))
         (fun τ s' t d p he => by
           have := hR _ _ (Reaches.seq_right (c₂ := c₂) he Reaches.start)
@@ -169,7 +169,7 @@ theorem denote_cpsP {γ : Type} : ∀ (n B : ℕ) (c : Stmt ι w) (s : State w)
           simpa using hsome τ (s', C.branch + t, d, p) (.ifNZ_true hz he)
       · exact stop_cpsP o k N K hnone
     | whileNZ g cc b =>
-      simp only [denote, OptionT.run_bind, Option.elimM, bind_assoc]
+      simp only [denote, denoteWith, OptionT.run_bind, Option.elimM, bind_assoc]
       refine ih B g s _ N K hKN (fun τ m hm => hR τ m (.while_guard hm))
         (fun τ s' t d p he => by
           by_cases hz : s'.regs cc = 0
