@@ -16,6 +16,7 @@ We start with the machine and its resource bounds, then write programs and state
 4. [Compilation](04-compilation.md): the contract between abstract costs and a 64-bit CPU.
 5. [Limitations](05-limitations.md): what is proved, what is assumed, and what remains to be done.
 6. [Randomness](06-randomness.md): random tapes, expected time, and sequential composition.
+7. [Oracles](07-oracles.md): oracle interfaces, stateful randomized implementations, reuse across oracle worlds, and the tape as one instance (prototype library `CaliperOracle`).
 
 ## Files
 
