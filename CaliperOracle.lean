@@ -7,6 +7,7 @@ import CaliperOracle.Interp
 import CaliperOracle.Tape
 import CaliperOracle.TapeAdequacy
 import CaliperOracle.Lift
+import CaliperOracle.RO
 
 /-! # CaliperOracle (prototype, `feat/oracles`), in progress. -/
 
