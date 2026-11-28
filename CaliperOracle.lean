@@ -8,6 +8,8 @@ import CaliperOracle.Tape
 import CaliperOracle.TapeAdequacy
 import CaliperOracle.Lift
 import CaliperOracle.RO
+import CaliperOracle.Loop
+import CaliperOracle.Retry
 
 /-! # CaliperOracle (prototype, `feat/oracles`), in progress. -/
 
