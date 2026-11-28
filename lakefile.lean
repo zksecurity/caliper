@@ -20,4 +20,9 @@ lean_lib Examples where
 `Caliper`; users running `lake build Caliper` never build it. -/
 lean_lib CaliperTest where
 
+/-- Prototype (`feat/oracles`): oracle-parametric machine and program logic, namespace
+`Caliper.Oracle`. Not imported by `Caliper`, not a default target; build it with
+`lake build CaliperOracle`. -/
+lean_lib CaliperOracle where
+
 require mathlib from git "https://github.com/leanprover-community/mathlib4"@"fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
