@@ -1,5 +1,17 @@
 # Oracle Caliper: the synthesized design
 
+## Decisions
+
+This note is historical: it is the design of the `feat/oracles` prototype library `CaliperOracle`, kept for its rationale, and no longer describes the code.
+Four owner decisions followed it and override it where they disagree:
+
+- **D1. Every call costs exactly 1.** There is no per-port price table: no `OCost`, `OCost.comap`, `HonestFor` or `AdmissibleFor` (graft G3 is dropped), and `CostModel` has no entry for calls.
+- **D2. Oracles are computationally magic.** What an implementation computes and the state it keeps are not accounted; oracle memory is not measured, so there is no `Impl.SizeBounded` and no footprint lemma (graft G13 is dropped).
+- **D3. Adversaries are Caliper code.** Extractors, simulators and reductions are Caliper programs that run adversary code, answer its calls with their own code and rewind it; this is the linking layer of [the linking design](linking.md) (`Caliper/Link.lean`, `Examples/Rewind.lean`).
+- **D4. One machine.** The oracle machine replaced the tape machine in the main library: `Caliper.Stmt ι w` with `query`, no `rand` instruction, no `tapePos`, no `CostModel.rand` and no tape measure. The prototype library and its adequacy layer (graft G9) are gone.
+
+The current description is the user chapter [Oracles](../07-oracles.md).
+
 Synthesis of the four panel designs (`A-world`, `B-kernel`, `C-effects`, `D-transcript`) and the three judgments (proof engineering, cryptographic use, machine-model soundness).
 This document is the design of record for the `feat/oracles` prototype.
 

@@ -2,129 +2,132 @@
 
 [Documentation](00-overview.md)
 
-`RandomTape w` is `ℕ → Word w`.
-`Stmt.rand d` copies the word at `State.tapePos` into register `d`, advances that cursor once, and charges `C.rand`.
-No other instruction consumes input.
-The tape and cursor are external input bookkeeping; they do not contribute to register liveness or allocated-buffer memory.
-Neither has a program instruction for inspection, seeking, or rewinding.
-Elapsed cost is also unavailable to programs: `Exec.withCostModel` proves that changing prices preserves safe termination, the final state, and both memory costs.
+Randomness is one oracle.
+The tape is the one-port interface `tapeSpec` (`rand : 0 → 1`), and `Stmt.rand d` is the call `.query HasTape.tape [d] []`: one word from the tape port into register `d`, at time `1`, memory-neutral.
+The machine state has no tape and no cursor.
+What the tape *does* is an implementation of the port (see [Oracles](07-oracles.md)): a uniform sampler, or a fixed tape.
+No instruction can inspect, seek or rewind it.
+Elapsed cost is also unavailable to programs: `Exec.withCostModel` proves that changing prices preserves safe termination, the transcript, the final state, and both memory costs.
 
-## Tapes
+## Tapes as Implementations
 
-The tape type and the deterministic zero tape are defined in [Core.lean](../Caliper/Core.lean):
+[Uniform.lean](../Caliper/Uniform.lean) defines the uniform word law and the two samplers:
+
+```lean
+noncomputable def uniformPMF (w : ℕ) : PMF (Word w) :=
+  PMF.ofFintype (fun _ => ((2 ^ w : ℕ) : ℝ≥0∞)⁻¹) Word.sum_uniform
+
+noncomputable def uniformImpl : Impl TapeOp Unit w :=
+  fun _ _ _ => (uniformPMF w).map fun v => some ([v], ())
+
+noncomputable def uniformCursor : Impl TapeOp ℕ w :=
+  fun _ _ n => (uniformPMF w).map fun v => some ([v], n + 1)
+```
+
+`uniformImpl` is stateless: independence of successive draws is a property of the implementation, so no cursor is needed.
+`uniformCursor` is the same law counting its calls; `ProbTriple.uniformCursor_iff` moves every cursor-blind specification between the two.
+A transcript of `k` well-shaped draws weighs `(2^w)⁻¹ ^ k` under `uniformImpl` (`trace_uniform`).
+
+A fixed tape is a deterministic implementation whose hidden state is the cursor ([Tape.lean](../Caliper/Tape.lean)):
 
 ```lean
 abbrev RandomTape (w : ℕ) := ℕ → Word w
 
-def RandomTape.zero {w : ℕ} : RandomTape w := fun _ => 0
+def tapeD (tape : RandomTape w) : DImpl TapeOp ℕ w := fun _ _ pos => some ([tape pos], pos + 1)
 ```
 
-The uniform tape measure in [Probability.lean](../Caliper/Probability.lean) samples each position independently:
-
-```lean
-noncomputable def uniformTape (w : ℕ) : Measure (RandomTape w) :=
-  Measure.infinitePi fun _ : ℕ => (PMF.uniformOfFintype (Word w)).toMeasure
-```
-
-These definitions are excerpts from namespace `Caliper`.
-The probability definitions use `MeasureTheory` and the `ENNReal` scope.
-
-All fixed-tape semantics and triples take `tape` explicitly.
-`RandomTape.zero` selects deterministic all-zero inputs without disabling the `rand` instruction.
-`Stmt.RandomFree` certifies that a program consumes no words; its executions and runtime law are independent of the supplied tape.
-Replay uses the returned state, including its cursor.
+A replay moves the cursor by exactly the number of draws (`replay_tapeD_cursor`) and only depends on the words it read (`replay_tapeD_withTape`).
+The reference interpreter `run S C H fuel c s st` runs against any deterministic implementation, so a fixed-tape run is `run tapeSpec C (tapeD tape) …`, returning the final cursor with the state.
 Fuel is an interpreter limit, not an observable clock; `run_mono` and `run_complete` relate it to unbounded executions.
+Query-free code is oracle-independent: its runs have the empty transcript, so they are runs against every interface and every implementation (`Exec.respec_of_queryFree`, `ProbTriple.of_triple`).
 
 ## Runtime and Result Probabilities
 
-`uniformTape w` is the infinite product of uniform word distributions.
-It is a measure, since infinite tapes are not a countable discrete sample space.
-The runtime *image* is countable and is exposed as `runTimePMF : PMF ℕ∞`.
-Faults and divergence both contribute to infinity, even if a fault happens after a finite instruction count.
-`resultProb` counts safe terminating outcomes without conditioning on success.
-Generic `PMF.expect`, `PMF.expect_map`, and `PMF.expect_bind` provide expectation and its composition laws.
+There is no measure on infinite tapes.
+The one semantic functional `wp` is a countable sum over terminating transcripts of the implementation's weight ([WP.lean](../Caliper/WP.lean)); faults, divergence and oracle aborts contribute nothing, and nothing is conditioned on termination.
+A result probability is the expectation of an indicator, for example `wp tapeSpec uniformImpl C c s () (fun r _ => ind (Q r.1))`.
 
-The runtime law and result probability are defined as follows:
+The runtime law packages the time observable as a PMF on `ℕ∞`:
 
 ```lean
-noncomputable def runTimePMF : PMF ℕ∞ :=
-  letI : IsProbabilityMeasure ((uniformTape w).map (runTime C c s)) :=
-    Measure.isProbabilityMeasure_map (measurable_runTime C c s).aemeasurable
-  ((uniformTape w).map (runTime C c s)).toPMF
-
-noncomputable def resultProb (Q : State w → ℕ → ℤ → ℤ → Prop) : ℝ≥0∞ :=
-  uniformTape w {tape | ∃ s' t d p, Exec C tape c s s' t d p ∧ Q s' t d p}
+noncomputable def runTimePMF (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (c : Stmt ι w)
+    (s : State w) (σ₀ : σ) : PMF ℕ∞ :=
+  ⟨fun t => wp S I C c s σ₀ (fun o _ => ind ((o.2.1 : ℕ∞) = t)) +
+      if t = ⊤ then 1 - wp S I C c s σ₀ (fun _ _ => 1) else 0, by
+    rw [CompleteLattice.summable.hasSum_iff, tsum_add, ← wp_tsum, tsum_ite_eq]
+    simp_rw [tsum_ind_coe_eq]
+    exact add_tsub_cancel_of_le wp_one_le_one⟩
 ```
 
-The surrounding parameters are `C : CostModel`, `c : Stmt w`, and `s : State w`.
-`runTime C c s` maps each tape to a safe termination cost, or $∞$ if there is no safe terminating execution.
-`resultProb` measures the tapes admitting an execution whose final state and costs satisfy `Q`.
-It does not divide by the probability of termination.
+The atom at `n` is the probability of terminating safely in time `n` (`runTimePMF_coe`); the atom at `⊤` is the mass that faults, diverges or aborts (`runTimePMF_top`).
+Generic `PMF.expect`, `PMF.expect_map`, and `PMF.expect_bind` provide expectation and its composition laws.
 
 ## Sequential Composition
 
-`Exec.withTape` proves finite-prefix locality.
-`uniformTape_after_exec` then proves that the unread tail after a safely terminating subroutine is uniform and independent of any predicate on its outcome, including its runtime and consumed-word count.
-For a subroutine terminating with probability `p`, an unread-tail event of mass `q` has joint mass `p*q`; no termination assumption is hidden in a conditional probability.
-This is essential when a callee follows a caller that consumes a variable-length prefix.
-Replaying each component from cursor zero would reuse randomness and does not implement sequential composition.
-
-`ProbTriple C P c Q T D M` gives almost-sure safe correctness and memory bounds, plus expected time at most `T`.
-Its sequence rule gives `T₁ + T₂`, `D₁ + D₂`, and `max M₁ (D₁ + M₂)`.
-Specifications quantify over initial states, allowing a callee to start at any cursor.
-Its input registers may carry random values returned by the caller: the callee's specification must hold for each state satisfying the intermediate postcondition.
-`ProbTriple.of_randomFree` lifts an existing fixed-tape deterministic subroutine specification into this logic.
-`of_countable_cases` handles unbounded computations by proving countably many terminating cases whose unconditional masses sum to one.
-
-The central specification in [ProbTriple.lean](../Caliper/ProbTriple.lean) is:
+`ProbTriple S I C P c Q T D M` gives almost-sure safe termination with postcondition `Q` and memory bounds, plus expected time at most `T` ([ProbTriple.lean](../Caliper/ProbTriple.lean)):
 
 ```lean
-def ProbTriple (C : CostModel) (P : State w → Prop) (c : Stmt w) (Q : State w → Prop)
-    (T : ℝ≥0∞) (D M : ℤ) : Prop :=
-  ∀ s, P s →
-    (∀ᵐ tape ∂uniformTape w, ∃ s' t d p,
-      Exec C tape c s s' t d p ∧ Q s' ∧ d ≤ D ∧ p ≤ M) ∧
-    (runTimePMF C c s).expect ENat.toENNReal ≤ T
+def ProbTriple (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (P : State w → σ → Prop)
+    (c : Stmt ι w) (Q : State w → σ → Prop) (T : ℝ≥0∞) (D M : ℤ) : Prop :=
+  ∀ s σ₀, P s σ₀ →
+    wp S I C c s σ₀ (fun r σ' => ind (Q r.1 σ' ∧ r.2.2.1 ≤ D ∧ r.2.2.2 ≤ M)) = 1 ∧
+    wp S I C c s σ₀ (fun r _ => (r.2.1 : ℝ≥0∞)) ≤ T
 ```
 
-`∀ᵐ tape ∂uniformTape w` means that the property holds for almost every tape.
-The first conjunct requires safe termination, correctness, and memory bounds; the second bounds expected time.
-The specification quantifies over every initial state satisfying `P`, including its tape cursor.
+The first conjunct puts mass one on good outcomes; the second bounds the expected time, read off the same functional (`ProbTriple.runTime_expect_le` restates it on `runTimePMF`).
+Its sequence rule gives `T₁ + T₂`, `D₁ + D₂`, and `max M₁ (D₁ + M₂)`.
+It rests on the exact sequencing law `wpT_seq`, an equality from the chain rule of transcript weights and prefix uniqueness of terminating transcripts.
+No unread-tail independence argument is needed: the second program's draws are fresh because the sampler is, and the hidden state (for `uniformImpl`, none) is the only channel between the two halves.
+A callee may start after a caller that consumed a random number of words, and its input registers may carry random values returned by the caller: its specification must hold for each state satisfying the intermediate postcondition.
+Deterministic subroutines enter through `ProbTriple.of_triple`.
 
 ## Unbounded Retry
 
-`retryZero r` repeatedly samples until it sees zero.
-Its runtime distribution is geometric with success probability `2^(-w)`, zero mass at infinity, and exact expected cost `2^w * (C.rand + C.branch)` when per-attempt cost is positive.
-The proof also covers `w = 0`; a fixed tape without any zero can still diverge.
-
-The loop itself is one line in [Retry.lean](../Caliper/Retry.lean):
+`retryZero r` draws until it sees zero.
+The loop itself is one line in [Retry.lean](../Caliper/Retry.lean), generic in the port type:
 
 ```lean
-def retryZero (r : Reg) : Stmt w := .whileNZ (.rand r) r .skip
+def retryZero [HasTape ι] (r : Reg) : Stmt ι w := .whileNZ (Stmt.rand r) r .skip
 ```
 
-With one-bit words, each attempt succeeds with probability $1/2$.
-We expect two attempts, each costing one sample and one branch; hence the expected unit cost is four.
-The following runnable examples from [Examples/Retry.lean](../Examples/Retry.lean) check both this expectation and a fixed tape with three failures followed by a success:
+Against `uniformImpl` its running time is exactly geometric: `n + 1` attempts with probability `(1 - 2^-w)^n · 2^-w` (`retryZero_timeProb`), each attempt one call and one branch.
+Hence it terminates almost surely (`retryZero_almostSure`), and its expected time is exactly `2^w · (1 + C.branch)` (`retryZero_spec`, `retryZero_expect`).
+The proof also covers `w = 0`.
+On a fixed tape, `retryZero_tapeD` and its converse `retryZero_tapeD_inv` give the exact run when the first zero after the cursor is at offset `n`: `n + 1` draws, time `(n + 1) · (1 + C.branch)`, cursor `pos + n + 1`.
+A tape without any zero never terminates (`retryZero_no_zero`, `run_retryZero_no_zero`).
+
+With one-bit words each attempt succeeds with probability $1/2$.
+We expect two attempts, each costing one call and one branch; hence the expected unit cost is four.
+These runnable examples from [Examples/Retry.lean](../Examples/Retry.lean) check the expectation and replay a fixed tape with three failures followed by a success:
 
 ```lean
-import Caliper.Retry
-
-open Caliper
-open scoped ENNReal
-
-example : (runTimePMF .unit (retryZero 0) (State.init 1)).expect ENat.toENNReal = 4 := by
-  rw [retryZero_expect _ _ _ (by decide)]
+example :
+    (runTimePMF tapeSpec uniformImpl .unit (retryZero 0) (State.init 1) ()).expect
+      ENat.toENNReal = 4 := by
+  rw [retryZero_timePMF_expect]
   norm_num [CostModel.unit]
 
-example : (run .unit (fun i => if i < 3 then (1 : Word 1) else 0)
-    20 (retryZero 0) (State.init 1)).map
-    (fun (s, t, d, p) => (s.regs 0, s.tapePos, t, d, p)) = some (0, 4, 8, 0, 0) := rfl
+example : (run tapeSpec .unit (tapeD fun i => if i < 3 then (1 : Word 1) else 0) 20
+    (retryZero 0) (State.init 1) 0).map
+    (fun (s, pos, _, t, d, p) => (s.regs 0, pos, t, d, p)) = some (0, 4, 8, 0, 0) := by
+  decide
 ```
 
-The replay returns result zero, advances the cursor to four, takes eight time units, and allocates no buffers.
+The replay returns result zero, leaves the cursor at four, takes eight time units, and allocates no buffers.
 Its fixed cost and the expected cost answer different questions.
+[Examples/Composition.lean](../Examples/Composition.lean) composes the retry with one more draw: expected costs add (`retry_then_sample`, expected time `5`), and the draw after a random-length retry is uniform with nothing conditioned on termination (`retry_then_sample_uniform`).
 
 The top-level `Examples` Lake library is a default build target and an explicit CI target.
 It checks fixed-tape replay and proves probability and resource statements.
-The RV64 differential suite continues to cover the supported deterministic lowering; randomized instructions report an explicit unsupported-backend error.
+The RV64 differential suite continues to cover the supported deterministic lowering; oracle calls report an explicit unsupported-backend error.
+
+## What the Migration Removed
+
+The measure-theoretic tape layer (the infinite-product measure `uniformTape`, its cylinder and prefix/tail independence lemmas, the measure-based `runTime`/`resultProb`) is gone; every result built on it was re-proved natively over transcript sums.
+Two bridges of the old layer have no counterpart and were removed deliberately:
+
+- `ProbTriple.of_forall_triple` (a fixed-tape triple for every tape gives a probabilistic triple). Fixed-tape reasoning now enters `ProbTriple` through `ProbTriple.of_tripleD` against a Dirac world, and uniform-world triples are proved natively with the draw rule `ProbTriple.rand`, the query rule and the loop rules.
+- `ProbTriple.of_countable_cases` (countably many terminating cases whose masses sum to one). Its role is taken by the exact `wp` laws: `wpT_seq`, `wp_while`, and the truncation law `wp_whileNZ_eq_iSup`, as in `retryZero_timeProb`.
+
+There is no longer a cross-check between the transcript-sum semantics and an independent measure semantics: the transcript sum is the semantics.
+Its laws (Kraft, exact sequencing, the query law) are proved once, and the interpreter certifies concrete runs (`wpT_of_run_cert`).

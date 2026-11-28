@@ -4,20 +4,23 @@
 
 ## Time and Memory Specifications
 
-`Triple C tape P c Q T D M` is total correctness plus `t ≤ T` (time), `d ≤ D` (net live-memory change, signed) and `p ≤ M` (peak live-memory growth).
+`Triple S C P c Q T D M` is total correctness plus `t ≤ T` (time), `d ≤ D` (net live-memory change, signed) and `p ≤ M` (peak live-memory growth).
+It specifies the query-free behaviour of `c`: the run it exhibits has the empty transcript, so it calls no oracle and the interface `S` is irrelevant (`Triple.respec`).
+Deterministic library code is therefore specified once, generically in the port type `ι`, and used unchanged in every oracle world.
+Code that calls oracles is specified against an implementation, by `TripleD` (deterministic) or `ProbTriple` (randomized); see [Oracles](07-oracles.md).
 Exhibiting the underlying `Exec` derivation also proves memory safety: out-of-range accesses have no derivation, since the `memLoad`/`memStore` rules demand an in-range proof.
 
 The definition in [Triple.lean](../Caliper/Triple.lean) makes each obligation explicit:
 
 ```lean
-def Triple (C : CostModel) (tape : RandomTape w) (P : State w → Prop) (c : Stmt w) (Q : State w → Prop)
-    (T : ℕ) (D M : ℤ) : Prop :=
-  ∀ s, P s → ∃ s' t d p, Exec C tape c s s' t d p ∧ Q s' ∧ t ≤ T ∧ d ≤ D ∧ p ≤ M
+def Triple (S : OSpec ι) (C : CostModel) (P : State w → Prop) (c : Stmt ι w)
+    (Q : State w → Prop) (T : ℕ) (D M : ℤ) : Prop :=
+  ∀ s, P s → ∃ s' t d p, Exec S C c s [] s' t d p ∧ Q s' ∧ t ≤ T ∧ d ≤ D ∧ p ≤ M
 ```
 
 We quantify over every initial state satisfying `P`.
 The witness `s'` must satisfy `Q`, and the same execution must meet all three resource bounds.
-Here `w` is the surrounding word-width parameter; the definitions below are excerpts from namespace `Caliper`.
+Here `ι` and `w` are the surrounding port-type and word-width parameters; the definitions below are excerpts from namespace `Caliper`.
 
 ## Buffer Memory
 
@@ -45,17 +48,17 @@ Profiles compose like high-water marks:
 
 The corresponding proof rule keeps the intermediate postcondition `R` explicit.
 This is the complete rule and proof from namespace `Caliper.Triple` in [Triple.lean](../Caliper/Triple.lean),
-with surrounding parameters `w`, `C`, and `tape`:
+with surrounding parameters `ι`, `w`, `S`, and `C`:
 
 ```lean
-protected theorem seq {P R Q : State w → Prop} {c₁ c₂ : Stmt w} {T₁ T₂ : ℕ}
+protected theorem seq {P R Q : State w → Prop} {c₁ c₂ : Stmt ι w} {T₁ T₂ : ℕ}
     {D₁ M₁ D₂ M₂ : ℤ}
-    (h₁ : Triple C tape P c₁ R T₁ D₁ M₁) (h₂ : Triple C tape R c₂ Q T₂ D₂ M₂) :
-    Triple C tape P (c₁ ;; c₂) Q (T₁ + T₂) (D₁ + D₂) (max M₁ (D₁ + M₂)) := by
+    (h₁ : Triple S C P c₁ R T₁ D₁ M₁) (h₂ : Triple S C R c₂ Q T₂ D₂ M₂) :
+    Triple S C P (c₁ ;; c₂) Q (T₁ + T₂) (D₁ + D₂) (max M₁ (D₁ + M₂)) := by
   intro s hs
   obtain ⟨s₁, t₁, d₁, p₁, he₁, hr, ht₁, hd₁, hp₁⟩ := h₁ s hs
   obtain ⟨s₂, t₂, d₂, p₂, he₂, hq, ht₂, hd₂, hp₂⟩ := h₂ s₁ hr
-  exact ⟨s₂, t₁ + t₂, d₁ + d₂, max p₁ (d₁ + p₂), .seq he₁ he₂, hq,
+  exact ⟨s₂, t₁ + t₂, d₁ + d₂, max p₁ (d₁ + p₂), he₁.seq_nil he₂, hq,
     Nat.add_le_add ht₁ ht₂, by omega, by omega⟩
 ```
 
@@ -67,8 +70,10 @@ Inference is what keeps the register summand tight.
 Explicit alloc/free brackets around register lifetimes, the obvious alternative, can only over-approximate a live range: `SumBuf` uses 6 registers and never releases one, so both accountings agree at `0 + 6 = 6` (`SumBuf.total_space`), but `ScopedSumSq`'s brackets would certify 3 (stage-1 result, stage-2 scratch and stage-2 result coexist as *names*) where inference gives `0 + 2 = 2` (`ScopedSumSq.total_space`), and the array-of-pairs demo, whose builder temporaries are never released, drops from 22 (4 buffer words + 18 register names) to `4 + 3 = 7`.
 
 Invariants `0 ≤ p` and `d ≤ p` hold always; code acquiring no buffer capacity has `d ≤ 0 ∧ p ≤ 0` (`allocFree_space`, which allows `memFree`, as it only shrinks the footprint); and `p ≤ t` in any model with `1 ≤ allocPerWord` (`Exec.peak_le_time`), so a time bound subsumes the buffer-peak bound.
-The register side has the static analogue `Stmt.Straight.regPeak₀_le`: peak register pressure ≤ live-ins + unit-model static time.
-The two bounds do not each consume a running time of their own: on straight code the instructions covering the buffer words (per-word allocation charges) and those covering the register slots (register-writing leaves) are disjoint, so buffer peak + register peak ≤ live-ins + `t` for the *single* running time `t` (`Exec.straight_total_footprint_le`).
+The register side has the static analogue `Stmt.Straight.regPeak₀_le`: peak register pressure ≤ live-ins + unit-model static time + `Stmt.extraAnswers`.
+The last summand counts the answer registers a call fills beyond its first: a call costs one unit however many words it answers, so those writes are not paid for in time.
+It is `0` for query-free code and for one-word calls such as tape draws.
+The two bounds do not each consume a running time of their own: on straight code the instructions covering the buffer words (per-word allocation charges) and those covering the register slots (register-writing leaves) are disjoint, so buffer peak + register peak ≤ live-ins + `t` + `extraAnswers` for the *single* running time `t` (`Exec.straight_total_footprint_le`).
 
 ## Absolute Live Memory
 
@@ -112,18 +117,18 @@ When the per-iteration net `Dg + Db ≤ 0`, the peak is independent of the trip 
 
 Time and memory bounds are also independently provable: `TimeTriple` bounds only the running time and `SpaceTriple` only the (net, peak) pair, each with the full rule set, so a time proof carries no memory algebra and vice versa.
 The `Drain` example has a trip-count-independent space bound even though no uniform time bound exists for it.
-For a fixed tape the machine is deterministic, so separately proved judgments recombine into a full `Triple` (`TimeTriple.and_space`).
+The machine is deterministic on query-free runs, so separately proved judgments recombine into a full `Triple` (`TimeTriple.and_space`).
 
 The separate judgments retain termination and memory safety:
 
 ```lean
-def TimeTriple (C : CostModel) (tape : RandomTape w) (P : State w → Prop) (c : Stmt w) (Q : State w → Prop)
-    (T : ℕ) : Prop :=
-  ∀ s, P s → ∃ s' t d p, Exec C tape c s s' t d p ∧ Q s' ∧ t ≤ T
+def TimeTriple (S : OSpec ι) (C : CostModel) (P : State w → Prop) (c : Stmt ι w)
+    (Q : State w → Prop) (T : ℕ) : Prop :=
+  ∀ s, P s → ∃ s' t d p, Exec S C c s [] s' t d p ∧ Q s' ∧ t ≤ T
 
-def SpaceTriple (C : CostModel) (tape : RandomTape w) (P : State w → Prop) (c : Stmt w) (Q : State w → Prop)
-    (D M : ℤ) : Prop :=
-  ∀ s, P s → ∃ s' t d p, Exec C tape c s s' t d p ∧ Q s' ∧ d ≤ D ∧ p ≤ M
+def SpaceTriple (S : OSpec ι) (C : CostModel) (P : State w → Prop) (c : Stmt ι w)
+    (Q : State w → Prop) (D M : ℤ) : Prop :=
+  ∀ s, P s → ∃ s' t d p, Exec S C c s [] s' t d p ∧ Q s' ∧ d ≤ D ∧ p ≤ M
 ```
 
 `TimeTriple` drops the memory inequalities; `SpaceTriple` drops the time inequality.
@@ -139,14 +144,14 @@ The main theorem `Stmt.regPeak_le_card_liveBefore_add_writesTotal` bounds the pe
 The register analysis in [Liveness.lean](../Caliper/Liveness.lean) works backwards from a set `after` of registers needed at exit:
 
 ```lean
-def Stmt.liveBefore : Stmt w → Finset ℕ → Finset ℕ
+def Stmt.liveBefore : Stmt ι w → Finset ℕ → Finset ℕ
   | .seq c₁ c₂, after => c₁.liveBefore (c₂.liveBefore after)
   | .ifNZ c t e, after => insert c (t.liveBefore after ∪ e.liveBefore after)
   | .whileNZ g c b, after =>
       g.liveBefore (after ∪ insert c (g.usesSet ∪ b.usesSet)) ∪ after
   | c, after => (after \ c.writesSet) ∪ c.readsSet
 
-def Stmt.regPeak : Stmt w → Finset ℕ → ℕ
+def Stmt.regPeak : Stmt ι w → Finset ℕ → ℕ
   | .seq c₁ c₂, after => max (c₁.regPeak (c₂.liveBefore after)) (c₂.regPeak after)
   | .ifNZ c t e, after =>
       max (insert c (t.liveBefore after ∪ e.liveBefore after)).card
@@ -157,10 +162,11 @@ def Stmt.regPeak : Stmt w → Finset ℕ → ℕ
           (b.regPeak (after ∪ insert c (g.usesSet ∪ b.usesSet))))
   | c, after => max ((after \ c.writesSet) ∪ c.readsSet).card (after ∪ c.writesSet).card
 
-def Stmt.regPeak₀ (c : Stmt w) : ℕ := c.regPeak ∅
+def Stmt.regPeak₀ (c : Stmt ι w) : ℕ := c.regPeak ∅
 ```
 
 `readsSet` and `writesSet` give the registers read and written by the syntax; `usesSet` is the read set.
+An oracle call is a leaf like any other: it reads its argument registers and writes its destination registers.
 A sequence passes the second statement's live inputs back to the first.
 A loop widens the live set using all of its reads; it does not compute a fixpoint.
 For a whole program we take `after = ∅`.
@@ -168,9 +174,9 @@ For a whole program we take `after = ∅`.
 The combined specification adds the inferred register peak to the buffer bound:
 
 ```lean
-def SpaceBound (C : CostModel) (tape : RandomTape w) (P : State w → Prop) (c : Stmt w)
+def SpaceBound (S : OSpec ι) (C : CostModel) (P : State w → Prop) (c : Stmt ι w)
     (Q : State w → Prop) (M : ℤ) : Prop :=
-  ∃ D Mbuf : ℤ, SpaceTriple C tape P c Q D Mbuf ∧ Mbuf + (c.regPeak₀ : ℤ) ≤ M
+  ∃ D Mbuf : ℤ, SpaceTriple S C P c Q D Mbuf ∧ Mbuf + (c.regPeak₀ : ℤ) ≤ M
 ```
 
 `Mbuf` still bounds *growth* over the initial buffer footprint.

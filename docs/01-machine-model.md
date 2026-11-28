@@ -28,11 +28,10 @@ Buffer *lengths* are fully dynamic; only the set of buffer names is static, and 
 
 ## State and Instructions
 
-A state records register values, buffer contents, reserved capacities, and the next position on the random tape:
+A state records register values, buffer contents and reserved capacities:
 
 ```lean
 structure State (w : ℕ) where
-  tapePos : ℕ := 0
   regs : Reg → Word w
   bufs : BufId → Array (Word w)
   caps : BufId → ℕ
@@ -46,16 +45,17 @@ def State.init (w : ℕ) : State w where
 `bufs b` contains the filled prefix; `caps b` is the reserved capacity.
 Allocating capacity does not initialize its words.
 We can only read words which have subsequently been filled.
-The tape cursor advances when we execute `rand`; ordinary instructions cannot read or change it.
+There is no tape and no cursor in the state.
+All input comes from oracle calls, and whatever state an oracle keeps (a tape cursor, a random-oracle table) lives in the hidden state of its implementation, outside the machine (see [Oracles](07-oracles.md)).
 
-The complete statement type is small enough to read directly:
+The statement type is parametric in the port type `ι` of the oracle interface it calls, and is small enough to read directly:
 
 ```lean
-inductive Stmt (w : ℕ) where
+inductive Stmt (ι : Type) (w : ℕ) where
   | skip
-  | seq (c₁ c₂ : Stmt w)
+  | seq (c₁ c₂ : Stmt ι w)
   | imm (d : Reg) (v : Word w)
-  | rand (d : Reg)
+  | query (o : ι) (dsts args : List Reg)
   | mov (d a : Reg)
   | un (op : UnOp) (d a : Reg)
   | bin (op : BinOp) (d a b : Reg)
@@ -67,10 +67,14 @@ inductive Stmt (w : ℕ) where
   | memStore (b : BufId) (i src : Reg)
   | memPush (b : BufId) (src : Reg)
   | memPop (b : BufId)
-  | ifNZ (c : Reg) (thn els : Stmt w)
-  | whileNZ (guard : Stmt w) (c : Reg) (body : Stmt w)
-deriving Repr, Inhabited, BEq
+  | ifNZ (c : Reg) (thn els : Stmt ι w)
+  | whileNZ (guard : Stmt ι w) (c : Reg) (body : Stmt ι w)
+deriving Repr, Inhabited, BEq, DecidableEq
 ```
+
+`query o dsts args` sends the words in registers `args` to port `o` and writes the answer words into `dsts`; an interface `S : OSpec ι` fixes each port's argument and answer arity.
+A random draw is one call to the tape port: `Stmt.rand d` is `.query HasTape.tape [d] []`, and the tape world is `TapeOp` with `tapeSpec` (`rand : 0 → 1`).
+Code that calls no oracle is written generically in `ι` and runs unchanged in every oracle world.
 
 `memAlloc` reads a capacity from a register; `memAllocI` carries it in the syntax.
 The loop guard is itself a statement, so evaluating it costs instructions.
@@ -79,10 +83,10 @@ The loop guard is itself a statement, so evaluating it costs instructions.
 ## What "Unit Time" Means
 
 Costs come from a `CostModel`: a table indexed by the *instruction*, never by the state.
-`Exec C tape c s s' t d p` charges each instruction its table entry, so:
+`Exec S C c s τ s' t d p` charges each instruction its table entry, and every oracle call exactly one unit, so:
 
 - `Exec.straight_time_eq`: a branch-free program's running time is a syntactic constant.
-  The proved statement is data-independence of the *abstract time counter*: every input yields the same `t`.
+  The proved statement is data-independence of the *abstract time counter*: every input and every sequence of oracle answers yields the same `t`.
   It does not cover memory-access addresses, allocation sizes, memory profiles, or faults; see [Limitations](05-limitations.md).
 - One deliberate exception: acquiring live memory is charged per word.
   `memAlloc`(`I`) costs `C.memAlloc + cap * C.allocPerWord`, i.e. a base (0 in both shipped tables, since static names and explicit capacities admit an arena/bump allocator) plus at least one tick per word acquired, so no instruction can acquire `n` words in `o(n)` time.
@@ -103,7 +107,6 @@ The cost table and its unit-cost instance are defined as follows:
 ```lean
 structure CostModel where
   imm : ℕ := 1
-  rand : ℕ := 1
   mov : ℕ := 1
   un : UnOp → ℕ := fun _ => 1
   bin : BinOp → ℕ := fun _ => 1
@@ -120,6 +123,9 @@ structure CostModel where
 def CostModel.unit : CostModel := {}
 ```
 
+The table has no entry for oracle calls: a call costs exactly one time unit whatever the table, the port, the arguments or the implementation.
+Oracles are computationally magic: what an implementation computes and the state it keeps are not accounted, and what is accounted is the number of calls, at most the running time (`Exec.length_le_time`).
+
 Observe that `memAlloc` is the allocation *base*; `allocPerWord` supplies the size-dependent charge.
 Hence the default table charges one step per acquired word, with no base charge, and zero for releasing it.
 
@@ -134,19 +140,26 @@ Consequences for the instruction set:
 
 ## Execution Judgments
 
-`Exec C tape c s s' t d p` means that program `c`, starting in state `s` on `tape`, terminates in `s'` with time $t$, net buffer-memory change $d$, and peak buffer-memory growth $p$.
+`Exec S C c s τ s' t d p` means that program `c`, starting in state `s`, terminates in `s'` with time $t$, net buffer-memory change $d$, and peak buffer-memory growth $p$, while its oracle calls (port, argument words, answer words) are exactly the transcript `τ`.
+The judgment is indexed by the interface `S`, not by an implementation: it ranges over every answer of the right length, and an implementation decides which answers are likely ([Oracles](07-oracles.md)).
+For a fixed transcript the machine is deterministic (`Exec.deterministic`).
 Time is a natural number; the memory indices are integers, since freeing capacity can make the net change negative.
 
-Here are the declaration and its first three rules; the remaining constructors are omitted:
+Here are the declaration, its first three rules and the call rule; the remaining constructors are omitted:
 
 ```lean
-inductive Exec (C : CostModel) (tape : RandomTape w) : Stmt w → State w → State w → ℕ → ℤ → ℤ → Prop where
-  | skip {s} : Exec C tape .skip s s 0 0 0
-  | seq {c₁ c₂ s s₁ s₂ t₁ d₁ p₁ t₂ d₂ p₂} :
-      Exec C tape c₁ s s₁ t₁ d₁ p₁ → Exec C tape c₂ s₁ s₂ t₂ d₂ p₂ →
-      Exec C tape (c₁ ;; c₂) s s₂ (t₁ + t₂) (d₁ + d₂) (max p₁ (d₁ + p₂))
-  | imm {d v s} : Exec C tape (.imm d v) s (s.setReg d v) C.imm 0 0
+inductive Exec (S : OSpec ι) (C : CostModel) :
+    Stmt ι w → State w → Transcript ι w → State w → ℕ → ℤ → ℤ → Prop where
+  | skip {s} : Exec S C .skip s [] s 0 0 0
+  | seq {c₁ c₂ s s₁ s₂ τ₁ τ₂ t₁ d₁ p₁ t₂ d₂ p₂} :
+      Exec S C c₁ s τ₁ s₁ t₁ d₁ p₁ → Exec S C c₂ s₁ τ₂ s₂ t₂ d₂ p₂ →
+      Exec S C (c₁ ;; c₂) s (τ₁ ++ τ₂) s₂ (t₁ + t₂) (d₁ + d₂) (max p₁ (d₁ + p₂))
+  | imm {d v s} : Exec S C (.imm d v) s [] (s.setReg d v) C.imm 0 0
+  | query {o dsts args s ans}
+      (ha : args.length = S.dom o) (hd : dsts.length = S.cod o) (hn : dsts.Nodup)
+      (hans : ans.length = S.cod o) :
+      Exec S C (.query o dsts args) s [⟨o, args.map s.regs, ans⟩] (s.setRegs dsts ans) 1 0 0
   -- Remaining instruction rules omitted.
 ```
 
-The `seq` rule explains how costs compose: times and net changes add, while the second program's peak is measured relative to the first program's net change. [Memory](02-memory.md) develops the resulting specifications.
+The `seq` rule concatenates transcripts and explains how costs compose: times and net changes add, while the second program's peak is measured relative to the first program's net change. [Memory](02-memory.md) develops the resulting specifications.
