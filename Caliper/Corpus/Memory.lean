@@ -23,7 +23,7 @@ namespace Caliper.Corpus
 
 open Caliper
 
-variable {w : ℕ}
+variable {ι : Type} {S : OSpec ι} {w : ℕ}
 
 /-! ## Memcpy -/
 
@@ -39,7 +39,7 @@ constant 1. The destination capacity comes from a register (`memAlloc`), so the
 allocation is the *dynamic* one: its time charge is data-dependent and enters the
 bound through `Triple.memAlloc`'s capacity bound.
 -/
-def code (src dst : BufId) : Stmt w :=
+def code (src dst : BufId) : Stmt ι w :=
   .memLen 1 src ;;
   .memAlloc dst 1 ;;
   .imm 0 0 ;;
@@ -108,12 +108,12 @@ untouched, in time `timeBound C arr.size`, with net and peak live-memory growth
 `dst ≠ src` is the one separation fact, a statement about buffer *names*. -/
 theorem spec {C : CostModel} (src dst : BufId) (hne : dst ≠ src)
     (arr : Array (Word w)) (hsz : arr.size < 2 ^ w) :
-    Triple C Caliper.RandomTape.zero (fun s => s.bufs src = arr) (code src dst)
+    Triple S C (fun s => s.bufs src = arr) (code src dst)
       (fun s => s.bufs dst = arr ∧ s.bufs src = arr)
       (timeBound C arr.size) arr.size arr.size := by
   have hne' : src ≠ dst := fun h => hne h.symm
   -- the guard: one `ult`, verdict in r2
-  have hguard : ∀ k, Triple C Caliper.RandomTape.zero (Inv src dst arr k) (.bin .ult 2 0 1)
+  have hguard : ∀ k, Triple S C (Inv src dst arr k) (.bin .ult 2 0 1)
       (InvG src dst arr k) (C.bin .ult) 0 0 := by
     intro k
     apply Triple.bin
@@ -131,7 +131,7 @@ theorem spec {C : CostModel} (src dst : BufId) (hne : dst ≠ src)
     have hlt := cond_of_flag_ne hflag hnz
     exact ⟨k - 1, by omega⟩
   -- the body: load, push, increment
-  have hbody : ∀ k, Triple C Caliper.RandomTape.zero (fun s => InvG src dst arr (k + 1) s ∧ s.regs 2 ≠ 0)
+  have hbody : ∀ k, Triple S C (fun s => InvG src dst arr (k + 1) s ∧ s.regs 2 ≠ 0)
       (.memLoad 3 src 0 ;; .memPush dst 3 ;; .imm 4 1 ;; .bin .add 0 0 4)
       (Inv src dst arr k)
       (C.memLoad + (C.memPush + (C.imm + C.bin .add))) 0 0 := by
@@ -154,11 +154,11 @@ theorem spec {C : CostModel} (src dst : BufId) (hne : dst ≠ src)
       simp [prefixOf, hlt, hsrc]
     · simp [hcap]
   -- prologue: read the length, allocate, zero the index
-  have h1 : Triple C Caliper.RandomTape.zero (fun s => s.bufs src = arr) (.memLen 1 src)
+  have h1 : Triple S C (fun s => s.bufs src = arr) (.memLen 1 src)
       (fun s => s.bufs src = arr ∧ s.regs 1 = BitVec.ofNat w arr.size)
       C.memLen 0 0 :=
     Triple.memLen fun s hs => by simp [hs]
-  have h2 : Triple C Caliper.RandomTape.zero
+  have h2 : Triple S C
       (fun s => s.bufs src = arr ∧ s.regs 1 = BitVec.ofNat w arr.size)
       (.memAlloc dst 1)
       (fun s => s.bufs src = arr ∧ s.regs 1 = BitVec.ofNat w arr.size
@@ -174,7 +174,7 @@ theorem spec {C : CostModel} (src dst : BufId) (hne : dst ≠ src)
     · simp [hlen]
     · simp [hval]
     · simp
-  have h3 : Triple C Caliper.RandomTape.zero
+  have h3 : Triple S C
       (fun s => s.bufs src = arr ∧ s.regs 1 = BitVec.ofNat w arr.size
         ∧ s.caps dst = arr.size ∧ s.bufs dst = #[])
       (.imm 0 0) (Inv src dst arr arr.size) C.imm 0 0 := by
@@ -204,7 +204,7 @@ theorem spec {C : CostModel} (src dst : BufId) (hne : dst ≠ src)
 `(dst contents, time, net, peak)`, with time `25 = timeBound .unit 3` and memory
 `(3, 3)`, instances of `spec`. -/
 def demo : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 1000 (code 0 1)
+  (runPure .unit 1000 (code 0 1)
       { State.init 64 with
         bufs := fun b => if b = 0 then #[7, 11, 13] else #[]
         caps := fun b => if b = 0 then 3 else 0 }).map
@@ -216,7 +216,7 @@ def demo : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
 
 /-- info: 5 -/
 #guard_msgs in
-#eval (code (w := 64) 0 1).regPeak₀
+#eval (code (ι := Empty) (w := 64) 0 1).regPeak₀
 
 end Memcpy
 
@@ -233,7 +233,7 @@ Registers: `r0` index, `r1` length, `r2` loop flag, `r3` the constant 1; the
 fill value `v` is passed in `r5`. In-place: every write is a `memStore` below
 the existing fill level, so the program allocates nothing.
 -/
-def code (b : BufId) : Stmt w :=
+def code (b : BufId) : Stmt ι w :=
   .memLen 1 b ;;
   .imm 0 0 ;;
   .whileNZ (.bin .ult 2 0 1) 2
@@ -244,7 +244,7 @@ def code (b : BufId) : Stmt w :=
 /-- Overwrite `#[1, 2, 3, 4]` with the value 9 from `r5`:
 `(contents, time, net, peak)`: zero memory, in place. -/
 def demo : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 1000 (code 0)
+  (runPure .unit 1000 (code 0)
       { State.init 64 with
         regs := fun r => if r = 5 then 9 else 0
         bufs := fun b => if b = 0 then #[1, 2, 3, 4] else #[]
@@ -257,7 +257,7 @@ def demo : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
 
 /-- info: 5 -/
 #guard_msgs in
-#eval (code (w := 64) 0).regPeak₀
+#eval (code (ι := Empty) (w := 64) 0).regPeak₀
 
 end Memset
 
@@ -275,7 +275,7 @@ Registers: `r0` = `i`, `r1` = `j`, `r2` the constant 1, `r3` = `i + 1`,
 `i + 1 < j`, so its cost (an `imm`, an `add`, an `ult`) is billed on every check;
 guards are statements, never free side conditions.
 -/
-def code (b : BufId) : Stmt w :=
+def code (b : BufId) : Stmt ι w :=
   .imm 0 0 ;;
   .memLen 1 b ;;
   .whileNZ (.imm 2 1 ;; .bin .add 3 0 2 ;; .bin .ult 4 3 1) 4
@@ -289,7 +289,7 @@ def code (b : BufId) : Stmt w :=
 
 /-- Reverse `#[1, 2, 3, 4, 5]` in place: `(contents, time, net, peak)`. -/
 def demo : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 1000 (code 0)
+  (runPure .unit 1000 (code 0)
       { State.init 64 with
         bufs := fun b => if b = 0 then #[1, 2, 3, 4, 5] else #[]
         caps := fun b => if b = 0 then 5 else 0 }).map
@@ -301,7 +301,7 @@ def demo : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
 
 /-- info: 7 -/
 #guard_msgs in
-#eval (code (w := 64) 0).regPeak₀
+#eval (code (ι := Empty) (w := 64) 0).regPeak₀
 
 end Reverse
 
@@ -320,7 +320,7 @@ Registers: `r0` accumulator, `r1` length, `r2` loop flag, `r3` the constant
 (`memLen`, `sub`, `memLoad`) and then `memPop`, and released at the end (`memFree`),
 so the net memory is *negative*: the program gives back the buffer's capacity.
 -/
-def code (b : BufId) : Stmt w :=
+def code (b : BufId) : Stmt ι w :=
   .imm 0 0 ;;
   .whileNZ (.memLen 1 b ;; .un .isNonZero 2 1) 2
     (.imm 3 1 ;;
@@ -334,7 +334,7 @@ def code (b : BufId) : Stmt w :=
 sum is 17 and the buffer ends empty with its 3-word capacity credited back
 (net −3). -/
 def demo : Option (Word 64 × ℕ × ℕ × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 1000 (code 0)
+  (runPure .unit 1000 (code 0)
       { State.init 64 with
         bufs := fun b => if b = 0 then #[3, 5, 9] else #[]
         caps := fun b => if b = 0 then 3 else 0 }).map
@@ -346,7 +346,7 @@ def demo : Option (Word 64 × ℕ × ℕ × ℕ × ℤ × ℤ) :=
 
 /-- info: 6 -/
 #guard_msgs in
-#eval (code (w := 64) 0).regPeak₀
+#eval (code (ι := Empty) (w := 64) 0).regPeak₀
 
 end StackSum
 

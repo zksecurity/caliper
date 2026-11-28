@@ -1,251 +1,366 @@
-import Caliper.Outcome
+import Caliper.WP
 import Caliper.Triple
 
 /-!
 # Probabilistic resource triples
 
-The postcondition and buffer bounds hold on almost every uniform tape. Time is
-bounded in expectation using the runtime PMF. Fixed-tape triples remain
-available for proofs that cover every supplied tape.
+The judgments of Caliper's probabilistic layer (design of record `docs/design/oracles.md` §4).
+The deterministic judgments `Triple` (query-free runs) and `TripleD` (runs against a
+deterministic implementation) are in `Triple.lean`; this module adds the two judgments
+against a randomized implementation `I : Impl ι σ w`.
+
+* `ProbTriple S I C P c Q T D M`: almost-sure safe termination with postcondition `Q` and
+  memory bounds `D`, `M` (mass one on good outcomes, so faults, divergence and oracle aborts
+  are excluded), and expected time at most `T`. Nothing is conditioned on termination. Pre-
+  and postconditions may read the hidden oracle state (the RO table, a tape cursor), which
+  is how oracle-state facts thread through a proof.
+* `ProbTripleE`: the expectation-transformer refinement (G6), with a state-dependent
+  pre-expectation `T` and post-expectation `G`; `ProbTriple` is its constant case
+  (`ProbTripleE.iff_probTriple`).
+
+Rules: consequence, **sequencing** (from the exact `wpT_seq` and Kraft, for every
+implementation), branching, one call (`ProbTriple.query`, with the arity premises, at time
+`1`), skip, the machine-state frame rules (`ProbTriple.frame_post`, `frame_reg`,
+`frame_buf`), and the two bridges from deterministic reasoning, `ProbTriple.of_triple`
+(any implementation, any hidden-state invariant framed) and `ProbTriple.of_tripleD` (a
+deterministic implementation and its Dirac embedding). Loops are in `Loop.lean`.
+
+**Oracles are computationally magic.** A call costs one time unit and nothing else: `D`
+and `M` bound the program's own buffers, and whatever an implementation keeps in its hidden
+state (an RO table, a store port) is outside the memory metric. What is accounted is the
+number of calls, at most the running time (`Exec.length_le_time`; expected counts in
+`Count.lean`).
 -/
 
-open MeasureTheory
 open scoped ENNReal
 
 namespace Caliper
 
-variable {w : ℕ} {C : CostModel}
+variable {ι σ : Type} {w : ℕ} {S : OSpec ι} {C : CostModel}
 
-/-- Almost-sure safe correctness and memory bounds, with an expected-time bound. -/
-def ProbTriple (C : CostModel) (P : State w → Prop) (c : Stmt w) (Q : State w → Prop)
-    (T : ℝ≥0∞) (D M : ℤ) : Prop :=
-  ∀ s, P s →
-    (∀ᵐ tape ∂uniformTape w, ∃ s' t d p,
-      Exec C tape c s s' t d p ∧ Q s' ∧ d ≤ D ∧ p ≤ M) ∧
-    (runTimePMF C c s).expect ENat.toENNReal ≤ T
+/-! ## Probabilistic triples -/
 
-/-- Bound a PMF expectation by an almost-everywhere bound on witnessed executions. -/
-theorem runTimePMF_expect_le {c : Stmt w} {s : State w}
-    (f : RandomTape w → ℝ≥0∞)
-    (h : ∀ᵐ tape ∂uniformTape w, ∃ s' t d p,
-      Exec C tape c s s' t d p ∧ (t : ℝ≥0∞) ≤ f tape) :
-    (runTimePMF C c s).expect ENat.toENNReal ≤ ∫⁻ tape, f tape ∂uniformTape w := by
-  rw [runTimePMF_expect_eq]
-  apply lintegral_mono_ae
-  filter_upwards [h] with tape ht
-  obtain ⟨s', t, d, p, he, ht⟩ := ht
-  simpa only [runTime_of_exec he, ENat.toENNReal_coe] using ht
+/-- **Almost-sure safe termination, postcondition and memory bounds, and expected time at
+most `T`**, against the implementation `I`, from every initial machine and hidden state
+satisfying `P` (G11: the initial oracle state is quantified, so keys and functions are
+sampled through setup ports or lazily). The first conjunct is mass one on outcomes with
+`Q` and the memory bounds, so faults, divergence and oracle aborts have probability zero.
+The second bounds the expected running time; nothing is conditioned on termination.
+
+`D` and `M` bound the program's own buffers. Oracles are computationally magic: state an
+implementation keeps (an RO table, words parked in a store port) is outside the memory
+metric, and a call costs one time unit whatever the implementation computes. -/
+def ProbTriple (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (P : State w → σ → Prop)
+    (c : Stmt ι w) (Q : State w → σ → Prop) (T : ℝ≥0∞) (D M : ℤ) : Prop :=
+  ∀ s σ₀, P s σ₀ →
+    wp S I C c s σ₀ (fun r σ' => ind (Q r.1 σ' ∧ r.2.2.1 ≤ D ∧ r.2.2.2 ≤ M)) = 1 ∧
+    wp S I C c s σ₀ (fun r _ => (r.2.1 : ℝ≥0∞)) ≤ T
+
+/-- **The expectation-transformer triple (G6).** As `ProbTriple`, but the time bound is a
+pre-expectation `T` on the initial state, and it covers the running time *plus* a
+post-expectation `G` of the final state: `E[time + G(final)] ≤ T(initial)`. This is the
+form whose sequencing threads a state-dependent potential, as extractors whose cost depends
+on the adversary or oracle state need. -/
+def ProbTripleE (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (P : State w → σ → Prop)
+    (c : Stmt ι w) (Q : State w → σ → Prop) (T G : State w → σ → ℝ≥0∞) (D M : ℤ) : Prop :=
+  ∀ s σ₀, P s σ₀ →
+    wp S I C c s σ₀ (fun r σ' => ind (Q r.1 σ' ∧ r.2.2.1 ≤ D ∧ r.2.2.2 ≤ M)) = 1 ∧
+    wp S I C c s σ₀ (fun r σ' => (r.2.1 : ℝ≥0∞) + G r.1 σ') ≤ T s σ₀
+
+/-- `ProbTriple` is the constant-pre-expectation, zero-post-expectation case. -/
+theorem ProbTripleE.iff_probTriple {I : Impl ι σ w} {P Q : State w → σ → Prop}
+    {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ} :
+    ProbTripleE S I C P c Q (fun _ _ => T) (fun _ _ => 0) D M ↔ ProbTriple S I C P c Q T D M := by
+  simp only [ProbTripleE, ProbTriple, add_zero]
+
+section rules
+
+variable {I : Impl ι σ w}
+
+/-- Mass one is preserved by weakening the good event. -/
+theorem wp_ind_eq_one_mono {c : Stmt ι w} {s : State w} {σ₀ : σ} {G G' : Outcome w → σ → Prop}
+    (h : wp S I C c s σ₀ (fun r σ' => ind (G r σ')) = 1) (hG : ∀ r σ', G r σ' → G' r σ') :
+    wp S I C c s σ₀ (fun r σ' => ind (G' r σ')) = 1 :=
+  le_antisymm (wp_le_one fun _ _ => ind_le_one _)
+    (h ▸ wp_mono fun r σ' => ind_mono (hG r σ'))
+
+/-- The almost-sure half of sequential composition, shared by `ProbTriple.seq` and
+`ProbTripleE.seq`. -/
+theorem wp_seq_mass {R Q : State w → σ → Prop} {c₁ c₂ : Stmt ι w} {s : State w} {σ₀ : σ}
+    {D₁ M₁ D₂ M₂ : ℤ}
+    (h₁ : wp S I C c₁ s σ₀ (fun r σ' => ind (R r.1 σ' ∧ r.2.2.1 ≤ D₁ ∧ r.2.2.2 ≤ M₁)) = 1)
+    (h₂ : ∀ s σ₀, R s σ₀ →
+      wp S I C c₂ s σ₀ (fun r σ' => ind (Q r.1 σ' ∧ r.2.2.1 ≤ D₂ ∧ r.2.2.2 ≤ M₂)) = 1) :
+    wp S I C (.seq c₁ c₂) s σ₀
+      (fun r σ' => ind (Q r.1 σ' ∧ r.2.2.1 ≤ D₁ + D₂ ∧ r.2.2.2 ≤ max M₁ (D₁ + M₂))) = 1 := by
+  apply le_antisymm (wp_le_one fun _ _ => ind_le_one _)
+  rw [wp_seq, ← h₁]
+  apply wp_mono
+  intro r₁ σ₁
+  by_cases hg : R r₁.1 σ₁ ∧ r₁.2.2.1 ≤ D₁ ∧ r₁.2.2.2 ≤ M₁
+  · obtain ⟨hr, hd₁, hp₁⟩ := hg
+    rw [ind_true ⟨hr, hd₁, hp₁⟩, ← h₂ r₁.1 σ₁ hr]
+    apply wp_mono
+    intro r₂ σ₂
+    apply ind_mono
+    rintro ⟨hq, hd₂, hp₂⟩
+    refine ⟨hq, ?_, ?_⟩ <;> simp only [seqOut] <;> omega
+  · rw [ind_false hg]; exact zero_le
+
+end rules
+
+namespace ProbTripleE
+
+variable {I : Impl ι σ w}
+
+theorem conseq {P P' Q Q' : State w → σ → Prop} {c : Stmt ι w} {T T' G G' : State w → σ → ℝ≥0∞}
+    {D D' M M' : ℤ} (h : ProbTripleE S I C P c Q T G D M) (hP : ∀ s st, P' s st → P s st)
+    (hQ : ∀ s st, Q s st → Q' s st) (hT : ∀ s st, P' s st → T s st ≤ T' s st)
+    (hG : ∀ s st, G' s st ≤ G s st) (hD : D ≤ D') (hM : M ≤ M') :
+    ProbTripleE S I C P' c Q' T' G' D' M' := by
+  intro s σ₀ hs
+  obtain ⟨ha, ht⟩ := h s σ₀ (hP s σ₀ hs)
+  refine ⟨wp_ind_eq_one_mono ha fun r σ' hq => ⟨hQ _ _ hq.1, hq.2.1.trans hD, hq.2.2.trans hM⟩,
+    ?_⟩
+  calc _ ≤ wp S I C c s σ₀ (fun r σ' => (r.2.1 : ℝ≥0∞) + G r.1 σ') :=
+        wp_mono fun r σ' => by gcongr; exact hG _ _
+    _ ≤ T s σ₀ := ht
+    _ ≤ T' s σ₀ := hT s σ₀ hs
+
+/-- **Sequential composition with a threaded potential.** The first program's
+post-expectation is the second's pre-expectation, read at the intermediate state; nothing
+is assumed about the implementation. -/
+protected theorem seq {P R Q : State w → σ → Prop} {c₁ c₂ : Stmt ι w}
+    {T₁ T₂ G : State w → σ → ℝ≥0∞} {D₁ M₁ D₂ M₂ : ℤ}
+    (h₁ : ProbTripleE S I C P c₁ R T₁ T₂ D₁ M₁) (h₂ : ProbTripleE S I C R c₂ Q T₂ G D₂ M₂) :
+    ProbTripleE S I C P (.seq c₁ c₂) Q T₁ G (D₁ + D₂) (max M₁ (D₁ + M₂)) := by
+  classical
+  intro s σ₀ hs
+  obtain ⟨ha₁, ht₁⟩ := h₁ s σ₀ hs
+  let G₁ : Outcome w → σ → Prop := fun r σ' => R r.1 σ' ∧ r.2.2.1 ≤ D₁ ∧ r.2.2.2 ≤ M₁
+  have hbad := wp_ind_compl_eq_zero (S := S) (I := I) (C := C) (c := c₁) (s := s) (σ₀ := σ₀)
+    (G := G₁) ha₁
+  refine ⟨wp_seq_mass ha₁ fun s σ hr => (h₂ s σ hr).1, ?_⟩
+  rw [wp_seq]
+  calc
+    _ ≤ wp S I C c₁ s σ₀ (fun r₁ σ₁ =>
+          (r₁.2.1 : ℝ≥0∞) + T₂ r₁.1 σ₁ + ⊤ * ind (¬ G₁ r₁ σ₁)) := by
+      apply wp_mono
+      intro r₁ σ₁
+      simp only [seqOut, Nat.cast_add, add_assoc]
+      rw [wp_add]
+      gcongr
+      · exact wp_const_le _
+      · by_cases hg : G₁ r₁ σ₁
+        · exact ((h₂ r₁.1 σ₁ hg.1).2).trans le_self_add
+        · rw [ind_true hg, mul_one, add_top]
+          exact le_top
+    _ = wp S I C c₁ s σ₀ (fun r₁ σ₁ => (r₁.2.1 : ℝ≥0∞) + T₂ r₁.1 σ₁) + ⊤ * 0 := by
+      rw [wp_add, wp_const_mul, hbad]
+    _ ≤ T₁ s σ₀ := by simpa using ht₁
+
+/-- A `ProbTriple` gives an expectation triple whose post-expectation is any constant
+`T'`, paid for in the pre-expectation (Kraft: the constant is collected with mass at most
+one). -/
+theorem of_probTriple {P Q : State w → σ → Prop} {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ}
+    (h : ProbTriple S I C P c Q T D M) (T' : ℝ≥0∞) :
+    ProbTripleE S I C P c Q (fun _ _ => T + T') (fun _ _ => T') D M := by
+  intro s σ₀ hs
+  obtain ⟨ha, ht⟩ := h s σ₀ hs
+  refine ⟨ha, ?_⟩
+  rw [wp_add]
+  exact add_le_add ht (wp_const_le _)
+
+end ProbTripleE
 
 namespace ProbTriple
 
-theorem conseq {P P' Q Q' : State w → Prop} {c : Stmt w} {T T' : ℝ≥0∞}
-    {D D' M M' : ℤ} (h : ProbTriple C P c Q T D M)
-    (hP : ∀ s, P' s → P s) (hQ : ∀ s, Q s → Q' s)
-    (hT : T ≤ T') (hD : D ≤ D') (hM : M ≤ M') :
-    ProbTriple C P' c Q' T' D' M' := by
-  intro s hs
-  obtain ⟨ha, ht⟩ := h s (hP s hs)
-  refine ⟨?_, ht.trans hT⟩
-  filter_upwards [ha] with tape ha
-  obtain ⟨s', t, d, p, he, hq, hd, hp⟩ := ha
-  exact ⟨s', t, d, p, he, hQ s' hq, hd.trans hD, hp.trans hM⟩
+variable {I : Impl ι σ w}
 
-/-- Every all-tape worst-case proof also gives a probabilistic specification. -/
-theorem of_forall_triple {P Q : State w → Prop} {c : Stmt w} {T : ℕ} {D M : ℤ}
-    (h : ∀ tape, Triple C tape P c Q T D M) : ProbTriple C P c Q T D M := by
-  intro s hs
-  constructor
-  · apply Filter.Eventually.of_forall
-    intro tape
-    obtain ⟨s', t, d, p, he, hq, _, hd, hp⟩ := h tape s hs
-    exact ⟨s', t, d, p, he, hq, hd, hp⟩
-  · calc
-      _ ≤ ∫⁻ _ : RandomTape w, (T : ℝ≥0∞) ∂uniformTape w :=
-        runTimePMF_expect_le _ (Filter.Eventually.of_forall fun tape => by
-          obtain ⟨s', t, d, p, he, _, ht, _, _⟩ := h tape s hs
-          exact ⟨s', t, d, p, he, by exact_mod_cast ht⟩)
-      _ = T := by simp
+theorem conseq {P P' Q Q' : State w → σ → Prop} {c : Stmt ι w} {T T' : ℝ≥0∞}
+    {D D' M M' : ℤ} (h : ProbTriple S I C P c Q T D M) (hP : ∀ s st, P' s st → P s st)
+    (hQ : ∀ s st, Q s st → Q' s st) (hT : T ≤ T') (hD : D ≤ D') (hM : M ≤ M') :
+    ProbTriple S I C P' c Q' T' D' M' := by
+  intro s σ₀ hs
+  obtain ⟨ha, ht⟩ := h s σ₀ (hP s σ₀ hs)
+  exact ⟨wp_ind_eq_one_mono ha fun r σ' hq => ⟨hQ _ _ hq.1, hq.2.1.trans hD, hq.2.2.trans hM⟩,
+    ht.trans hT⟩
 
-/-- Deterministic library routines can be called from randomized programs using
-an existing fixed-tape specification and a syntactic no-randomness certificate. -/
-theorem of_randomFree {P Q : State w → Prop} {c : Stmt w} {T : ℕ} {D M : ℤ}
-    {tape : RandomTape w} (h : Triple C tape P c Q T D M) (hc : c.RandomFree) :
-    ProbTriple C P c Q T D M :=
-  of_forall_triple fun other => h.withTape_of_randomFree hc other
-
-protected theorem skip {P Q : State w → Prop} (h : ∀ s, P s → Q s) :
-    ProbTriple C P (.skip (w := w)) Q 0 0 0 := by
-  exact_mod_cast of_forall_triple (fun _ => Triple.skip h)
-
-/-- Every possible word must establish the postcondition. -/
-protected theorem rand {P Q : State w → Prop} {r : Reg}
-    (h : ∀ s, P s → ∀ v : Word w, Q { s.setReg r v with tapePos := s.tapePos + 1 }) :
-    ProbTriple C P (.rand r) Q C.rand 0 0 :=
-  of_forall_triple fun tape => Triple.rand (fun s hs => h s hs (tape s.tapePos))
-
-/-- Sequential composition uses the unread uniform tail, including when the first
-subroutine consumes a variable number of words. Costs add; buffer peaks compose
-with the net allocation of the first subroutine. -/
-protected theorem seq {P R Q : State w → Prop} {c₁ c₂ : Stmt w} {T₁ T₂ : ℝ≥0∞}
+/-- **Sequential composition**, from the exact sequencing law `wpT_seq` and the Kraft
+bound: no fresh-tail independence, no conditioning on termination, any implementation.
+The intermediate assertion `R` may mention the hidden oracle state, which is how oracle
+state threads between subroutines. -/
+protected theorem seq {P R Q : State w → σ → Prop} {c₁ c₂ : Stmt ι w} {T₁ T₂ : ℝ≥0∞}
     {D₁ M₁ D₂ M₂ : ℤ}
-    (h₁ : ProbTriple C P c₁ R T₁ D₁ M₁) (h₂ : ProbTriple C R c₂ Q T₂ D₂ M₂) :
-    ProbTriple C P (c₁ ;; c₂) Q (T₁ + T₂) (D₁ + D₂) (max M₁ (D₁ + M₂)) := by
-  classical
-  intro s hs
-  let good : Set (Outcome w) := {r | r ∈ possibleOutcomes C c₁ s ∧
-    R r.1 ∧ r.2.2.1 ≤ D₁ ∧ r.2.2.2 ≤ M₁}
-  have hc : good.Countable := (possibleOutcomes_countable C c₁ s).mono (fun _ h => h.1)
-  let : Countable good := hc.to_subtype
-  let E (a : good) : Set (RandomTape w) := {tape | HasOutcome C tape c₁ s a.val}
-  let f (a : good) (tape : RandomTape w) :=
-    ENat.toENNReal (runTime C c₂ a.val.1 tape)
-  have hE a : MeasurableSet[RandomTape.prefixSigma a.val.1.tapePos] (E a) :=
-    HasOutcome.measurableSet C c₁ s a.val
-  have hm a : MeasurableSet (E a) := RandomTape.prefixSigma_le _ _ (hE a)
-  have hf a : Measurable[RandomTape.tailSigma a.val.1.tapePos] (f a) :=
-    (measurable_of_countable ENat.toENNReal).comp (runTime_tail_measurable C c₂ a.val.1)
-  have hfm a : Measurable (f a) := (hf a).mono (RandomTape.tailSigma_le _) le_rfl
-  have hd : Pairwise (fun a b => Disjoint (E a) (E b)) := by
-    intro a b hab
-    exact HasOutcome.disjoint (fun h => hab (Subtype.ext h))
-  have hmass : (∑' a, uniformTape w (E a)) ≤ 1 := by
-    rw [← measure_iUnion hd hm]
-    simpa using (measure_mono (Set.subset_univ (⋃ a, E a)) : uniformTape w (⋃ a, E a) ≤ uniformTape w Set.univ)
-  obtain ⟨ha₁, ht₁⟩ := h₁ s hs
-  have ha₂ : ∀ᵐ tape ∂uniformTape w, ∀ a : good, ∃ s' t d p,
-      Exec C tape c₂ a.val.1 s' t d p ∧ Q s' ∧ d ≤ D₂ ∧ p ≤ M₂ :=
-    ae_all_iff.mpr (fun a => (h₂ a.val.1 a.property.2.1).1)
-  have ha : ∀ᵐ tape ∂uniformTape w, ∃ a : good, ∃ s' t d p,
-      HasOutcome C tape c₁ s a.val ∧ Exec C tape c₂ a.val.1 s' t d p ∧
-      Q s' ∧ d ≤ D₂ ∧ p ≤ M₂ := by
-    filter_upwards [ha₁, ha₂] with tape h₁t h₂t
-    obtain ⟨s₁, t₁, d₁, p₁, he₁, hr, hd₁, hp₁⟩ := h₁t
-    let a : good := ⟨(s₁, t₁, d₁, p₁), ⟨⟨tape, he₁⟩, hr, hd₁, hp₁⟩⟩
-    obtain ⟨s', t, d, p, he₂, hq, hd₂, hp₂⟩ := h₂t a
-    exact ⟨a, s', t, d, p, he₁, he₂, hq, hd₂, hp₂⟩
-  constructor
-  · filter_upwards [ha] with tape ht
-    obtain ⟨a, s', t, d, p, he₁, he₂, hq, hd₂, hp₂⟩ := ht
-    have hd₁ := a.property.2.2.1
-    have hp₁ := a.property.2.2.2
-    exact ⟨s', a.val.2.1 + t, a.val.2.2.1 + d, max a.val.2.2.2 (a.val.2.2.1 + p),
-      .seq he₁ he₂, hq, by omega, by omega⟩
-  · let future (tape : RandomTape w) := ∑' a : good, (E a).indicator (f a) tape
-    have hfuture : (∫⁻ tape, future tape ∂uniformTape w) ≤ T₂ := by
-      rw [show (∫⁻ tape, future tape ∂uniformTape w) =
-        ∑' a : good, ∫⁻ tape, (E a).indicator (f a) tape ∂uniformTape w from
-        lintegral_tsum (fun a => ((hfm a).indicator (hm a)).aemeasurable)]
-      simp_rw [lintegral_prefix_indicator_future _ (hE _) _ (hf _)]
-      calc
-        _ ≤ ∑' a : good, uniformTape w (E a) * T₂ := tsum_le_tsum fun a => by
-          apply mul_le_mul_right
-          rw [← runTimePMF_expect_eq]
-          exact (h₂ a.val.1 a.property.2.1).2
-        _ = (∑' a : good, uniformTape w (E a)) * T₂ := ENNReal.tsum_mul_right
-        _ ≤ 1 * T₂ := mul_le_mul_left hmass T₂
-        _ = T₂ := one_mul _
-    calc
-      _ ≤ ∫⁻ tape, ENat.toENNReal (runTime C c₁ s tape) + future tape
-          ∂uniformTape w := runTimePMF_expect_le _ (by
-        filter_upwards [ha] with tape ht
-        obtain ⟨a, s', t, d, p, he₁, he₂, _, _, _⟩ := ht
-        refine ⟨s', a.val.2.1 + t, _, _, .seq he₁ he₂, ?_⟩
-        rw [runTime_of_exec he₁, ENat.toENNReal_coe, Nat.cast_add]
-        apply add_le_add_right
-        have hterm := le_tsum (f := fun a : good => (E a).indicator (f a) tape) a
-        simpa only [Set.indicator_of_mem (show tape ∈ E a from he₁), f,
-          runTime_of_exec he₂, ENat.toENNReal_coe] using hterm)
-      _ = (runTimePMF C c₁ s).expect ENat.toENNReal +
-          ∫⁻ tape, future tape ∂uniformTape w := by
-        have hm₁ : Measurable (fun tape => ENat.toENNReal (runTime C c₁ s tape)) :=
-          (measurable_of_countable ENat.toENNReal).comp (measurable_runTime C c₁ s)
-        rw [lintegral_add_left hm₁, runTimePMF_expect_eq]
-      _ ≤ T₁ + T₂ := add_le_add ht₁ hfuture
+    (h₁ : ProbTriple S I C P c₁ R T₁ D₁ M₁) (h₂ : ProbTriple S I C R c₂ Q T₂ D₂ M₂) :
+    ProbTriple S I C P (.seq c₁ c₂) Q (T₁ + T₂) (D₁ + D₂) (max M₁ (D₁ + M₂)) :=
+  ProbTripleE.iff_probTriple.mp
+    ((ProbTripleE.of_probTriple h₁ T₂).seq (ProbTripleE.iff_probTriple.mpr h₂))
 
-/-- Branch on a register value; branch selection cannot inspect semantic costs. -/
-protected theorem ifNZ {P Q : State w → Prop} {r : Reg} {a b : Stmt w}
-    {T : ℝ≥0∞} {D M : ℤ}
-    (ha : ProbTriple C (fun s => P s ∧ s.regs r ≠ 0) a Q T D M)
-    (hb : ProbTriple C (fun s => P s ∧ s.regs r = 0) b Q T D M) :
-    ProbTriple C P (.ifNZ r a b) Q (C.branch + T) D M := by
-  intro s hs
+theorem skip (P : State w → σ → Prop) : ProbTriple S I C P (.skip : Stmt ι w) P 0 0 0 := by
+  intro s σ₀ hs
+  rw [wp_of_exec_nil (r := (s, 0, 0, 0)) .skip, wp_of_exec_nil (r := (s, 0, 0, 0)) .skip]
+  simp [hs]
+
+/-- **Branching**: one branch cost on top of the taken branch's bound. -/
+theorem ifNZ {P Q : State w → σ → Prop} {r : Reg} {a b : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ}
+    (ha : ProbTriple S I C (fun s st => P s st ∧ s.regs r ≠ 0) a Q T D M)
+    (hb : ProbTriple S I C (fun s st => P s st ∧ s.regs r = 0) b Q T D M) :
+    ProbTriple S I C P (.ifNZ r a b) Q (C.branch + T) D M := by
+  intro s σ₀ hs
   by_cases hz : s.regs r = 0
-  · obtain ⟨hc, ht⟩ := hb s ⟨hs, hz⟩
-    constructor
-    · filter_upwards [hc] with tape he
-      obtain ⟨s', t, d, p, he, hq, hd, hp⟩ := he
-      exact ⟨s', C.branch + t, d, p, .ifNZ_false hz he, hq, hd, hp⟩
-    · calc
-        _ ≤ ∫⁻ tape, (C.branch : ℝ≥0∞) + ENat.toENNReal (runTime C b s tape)
-            ∂uniformTape w := runTimePMF_expect_le _ (by
-          filter_upwards [hc] with tape he
-          obtain ⟨s', t, d, p, he, _, _, _⟩ := he
-          refine ⟨s', C.branch + t, d, p, .ifNZ_false hz he, ?_⟩
-          simp only [runTime_of_exec he, ENat.toENNReal_coe, Nat.cast_add, le_refl])
-        _ = C.branch + (runTimePMF C b s).expect ENat.toENNReal := by
-          rw [lintegral_add_left measurable_const, runTimePMF_expect_eq]
-          simp
-        _ ≤ C.branch + T := add_le_add_right ht _
-  · obtain ⟨hc, ht⟩ := ha s ⟨hs, hz⟩
-    constructor
-    · filter_upwards [hc] with tape he
-      obtain ⟨s', t, d, p, he, hq, hd, hp⟩ := he
-      exact ⟨s', C.branch + t, d, p, .ifNZ_true hz he, hq, hd, hp⟩
-    · calc
-        _ ≤ ∫⁻ tape, (C.branch : ℝ≥0∞) + ENat.toENNReal (runTime C a s tape)
-            ∂uniformTape w := runTimePMF_expect_le _ (by
-          filter_upwards [hc] with tape he
-          obtain ⟨s', t, d, p, he, _, _, _⟩ := he
-          refine ⟨s', C.branch + t, d, p, .ifNZ_true hz he, ?_⟩
-          simp only [runTime_of_exec he, ENat.toENNReal_coe, Nat.cast_add, le_refl])
-        _ = C.branch + (runTimePMF C a s).expect ENat.toENNReal := by
-          rw [lintegral_add_left measurable_const, runTimePMF_expect_eq]
-          simp
-        _ ≤ C.branch + T := add_le_add_right ht _
+  · obtain ⟨h1, h2⟩ := hb s σ₀ ⟨hs, hz⟩
+    rw [wp_ifNZ_false hz, wp_ifNZ_false hz]
+    refine ⟨h1, ?_⟩
+    simp only [Nat.cast_add]
+    rw [wp_add]
+    exact add_le_add (wp_const_le _) h2
+  · obtain ⟨h1, h2⟩ := ha s σ₀ ⟨hs, hz⟩
+    rw [wp_ifNZ_true hz, wp_ifNZ_true hz]
+    refine ⟨h1, ?_⟩
+    simp only [Nat.cast_add]
+    rw [wp_add]
+    exact add_le_add (wp_const_le _) h2
 
-/-- A countable collection of terminating cases suffices for unbounded randomized
-computations. The masses must sum to one; failed runs are never conditioned away.
-The cases can, for example, enumerate the number of iterations of a retry loop. -/
-theorem of_countable_cases {α : Type*} [Countable α] {P Q : State w → Prop}
-    {c : Stmt w} {T : ℝ≥0∞} {D M : ℤ}
-    (E : State w → α → Set (RandomTape w)) (cost : α → ℕ)
-    (hm : ∀ s a, MeasurableSet (E s a))
-    (hd : ∀ s, Pairwise (fun a b => Disjoint (E s a) (E s b)))
-    (hmass : ∀ s, P s → (∑' a, uniformTape w (E s a)) = 1)
-    (hexec : ∀ s, P s → ∀ a tape, tape ∈ E s a → ∃ s' t d p,
-      Exec C tape c s s' t d p ∧ Q s' ∧ t ≤ cost a ∧ d ≤ D ∧ p ≤ M)
-    (htime : ∀ s, P s → (∑' a, uniformTape w (E s a) * (cost a : ℝ≥0∞)) ≤ T) :
-    ProbTriple C P c Q T D M := by
+/-- **The query rule.** A well-shaped call site (`ha`, `hd`, `hn`); the implementation
+answers with a well-shaped answer almost surely (`hloss`); and every answer and successor
+state it can produce establishes the postcondition (`hQ`). Oracle state is visible in the
+assertions. Cost: one time unit, no memory. -/
+protected theorem query {P Q : State w → σ → Prop} {o : ι} {dsts args : List Reg}
+    (ha : args.length = S.dom o) (hd : dsts.length = S.cod o) (hn : dsts.Nodup)
+    (hloss : ∀ s st, P s st →
+      ∑' a, ∑' st', I o (args.map s.regs) st (some (a, st')) * ind (a.length = S.cod o) = 1)
+    (hQ : ∀ s st, P s st → ∀ a st', I o (args.map s.regs) st (some (a, st')) ≠ 0 →
+      a.length = S.cod o → Q (s.setRegs dsts a) st') :
+    ProbTriple S I C P (.query o dsts args) Q 1 0 0 := by
   classical
-  intro s hs
-  have hcover : ∀ᵐ tape ∂uniformTape w, tape ∈ ⋃ a, E s a := by
-    apply (mem_ae_iff_prob_eq_one (MeasurableSet.iUnion (hm s))).mpr
-    rw [measure_iUnion (hd s) (hm s), hmass s hs]
+  intro s σ₀ hs
+  rw [wp_query I s σ₀ ha hd hn, wp_query I s σ₀ ha hd hn]
   constructor
-  · filter_upwards [hcover] with tape ht
-    obtain ⟨a, ha⟩ := Set.mem_iUnion.mp ht
-    obtain ⟨s', t, d, p, he, hq, _, hD, hM⟩ := hexec s hs a tape ha
-    exact ⟨s', t, d, p, he, hq, hD, hM⟩
-  · calc
-      _ ≤ ∫⁻ tape, ∑' a, (E s a).indicator (fun _ => (cost a : ℝ≥0∞)) tape
-          ∂uniformTape w := runTimePMF_expect_le _ (by
-        filter_upwards [hcover] with tape ht
-        obtain ⟨a, ha⟩ := Set.mem_iUnion.mp ht
-        obtain ⟨s', t, d, p, he, _, hc, _, _⟩ := hexec s hs a tape ha
-        refine ⟨s', t, d, p, he, ?_⟩
-        calc
-          (t : ℝ≥0∞) ≤ cost a := by exact_mod_cast hc
-          _ = (E s a).indicator (fun _ => (cost a : ℝ≥0∞)) tape :=
-            (Set.indicator_of_mem ha (fun _ => (cost a : ℝ≥0∞))).symm
-          _ ≤ _ := le_tsum
-            (f := fun a => (E s a).indicator (fun _ => (cost a : ℝ≥0∞)) tape) a)
-      _ = ∑' a, uniformTape w (E s a) * (cost a : ℝ≥0∞) := by
-        rw [lintegral_tsum (fun a => (measurable_const.indicator (hm s a)).aemeasurable)]
-        congr 1
-        funext a
-        rw [lintegral_indicator (hm s a)]
-        simp [mul_comm]
-      _ ≤ T := htime s hs
+  · rw [← hloss s σ₀ hs]
+    congr 1; funext a; congr 1; funext σ'
+    by_cases h0 : I o (args.map s.regs) σ₀ (some (a, σ')) = 0
+    · simp [h0]
+    · by_cases hl : a.length = S.cod o
+      · simp [hl, hQ s σ₀ hs a σ' h0 hl]
+      · simp [hl]
+  · refine le_of_eq ?_
+    calc _ = ∑' a, ∑' σ', I o (args.map s.regs) σ₀ (some (a, σ')) * ind (a.length = S.cod o) := by
+          congr 1; funext a; congr 1; funext σ'
+          by_cases hl : a.length = S.cod o <;> simp [hl]
+      _ = 1 := by rw [hloss s σ₀ hs]
+
+/-- The query rule against a lossless implementation (`Impl.Lossless`). -/
+theorem query_of_lossless {P Q : State w → σ → Prop} {o : ι} {dsts args : List Reg}
+    (hI : I.Lossless S)
+    (ha : args.length = S.dom o) (hd : dsts.length = S.cod o) (hn : dsts.Nodup)
+    (hQ : ∀ s st, P s st → ∀ a st', I o (args.map s.regs) st (some (a, st')) ≠ 0 →
+      a.length = S.cod o → Q (s.setRegs dsts a) st') :
+    ProbTriple S I C P (.query o dsts args) Q 1 0 0 :=
+  ProbTriple.query ha hd hn (fun s st _ => hI o _ st (by simpa using ha)) hQ
+
+/-- **Deterministic-callee reuse**: a query-free spec holds under every implementation,
+with any hidden-state invariant `R` framed. -/
+theorem of_triple {P Q : State w → Prop} {c : Stmt ι w} {T : ℕ} {D M : ℤ}
+    (h : Triple S C P c Q T D M) (R : σ → Prop) :
+    ProbTriple S I C (fun s st => P s ∧ R st) c (fun s st => Q s ∧ R st) T D M := by
+  intro s σ₀ ⟨hp, hr⟩
+  obtain ⟨s', t, d, p, he, hq, ht, hd, hm⟩ := h s hp
+  refine ⟨?_, ?_⟩
+  · rw [wp_of_exec_nil (r := (s', t, d, p)) he]
+    simp [hq, hr, hd, hm]
+  · rw [wp_of_exec_nil (r := (s', t, d, p)) he]
+    exact_mod_cast ht
+
+/-- A triple against a deterministic implementation is a probabilistic triple against its
+Dirac embedding: the produced transcript has weight one, so by Kraft it is the only
+terminating run with positive weight (`wpT_of_trace_eq_one`). -/
+theorem of_tripleD {H : DImpl ι σ w} {P Q : State w → σ → Prop} {c : Stmt ι w} {T : ℕ}
+    {D M : ℤ} (h : TripleD S C H P c Q T D M) : ProbTriple S H.toImpl C P c Q T D M := by
+  intro s st hs
+  obtain ⟨τ, s', st', t, d, p, he, hrep, hq, ht, hd, hm⟩ := h s st hs
+  have htr := (trace_toImpl_eq_one_iff H st st' τ).mpr hrep
+  refine ⟨?_, ?_⟩
+  · rw [wp, wpT_of_trace_eq_one (r := (s', t, d, p)) he htr]
+    simp [hq, hd, hm]
+  · rw [wp, wpT_of_trace_eq_one (r := (s', t, d, p)) he htr]
+    exact_mod_cast ht
+
+/-- **Frame rule.** A machine-state property preserved by every run of `c` survives `c`,
+whatever the implementation: the good event is changed only on actual runs
+(`wpT_congr`). -/
+theorem frame_post {P Q : State w → σ → Prop} {R : State w → Prop} {c : Stmt ι w}
+    {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S I C P c Q T D M)
+    (hR : ∀ s τ s' t d p, Exec S C c s τ s' t d p → R s → R s') :
+    ProbTriple S I C (fun s st => P s st ∧ R s) c (fun s st => Q s st ∧ R s) T D M := by
+  rintro s σ₀ ⟨hp, hr⟩
+  obtain ⟨h1, h2⟩ := h s σ₀ hp
+  refine ⟨Eq.trans (wpT_congr fun τ r σ' he => ?_) h1, h2⟩
+  have hR' : R r.1 := hR _ _ _ _ _ _ he hr
+  simp only [hR', and_true]
+
+/-- **Register frame.** A register the statement never writes keeps its value, whatever
+the oracle answers. -/
+theorem frame_reg {P Q : State w → σ → Prop} {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ} {r : Reg}
+    {v : Word w} (h : ProbTriple S I C P c Q T D M) (hw : ¬ c.Writes r) :
+    ProbTriple S I C (fun s st => P s st ∧ s.regs r = v) c
+      (fun s st => Q s st ∧ s.regs r = v) T D M :=
+  h.frame_post fun _ _ _ _ _ _ he hr => (he.frame_reg hw).trans hr
+
+/-- **Buffer frame.** A buffer the statement never touches keeps its contents. -/
+theorem frame_buf {P Q : State w → σ → Prop} {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ}
+    {b : BufId} {arr : Array (Word w)} (h : ProbTriple S I C P c Q T D M)
+    (ht : ¬ c.Touches b) :
+    ProbTriple S I C (fun s st => P s st ∧ s.bufs b = arr) c
+      (fun s st => Q s st ∧ s.bufs b = arr) T D M :=
+  h.frame_post fun _ _ _ _ _ _ he hb => (he.frame_buf ht).trans hb
+
+/-- Under a probabilistic triple the runtime law has no mass at `⊤`: termination is
+almost sure. -/
+theorem runTimePMF_top {P Q : State w → σ → Prop} {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ}
+    (h : ProbTriple S I C P c Q T D M) {s : State w} {σ₀ : σ} (hs : P s σ₀) :
+    runTimePMF S I C c s σ₀ ⊤ = 0 :=
+  runTimePMF_top_eq_zero_iff.mpr (le_antisymm wp_one_le_one
+    ((h s σ₀ hs).1.symm.le.trans (wp_mono fun _ _ => ind_le_one _)))
+
+/-- Under a probabilistic triple the expected running time, read off the runtime law, is at
+most `T`. -/
+theorem runTime_expect_le {P Q : State w → σ → Prop} {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ}
+    (h : ProbTriple S I C P c Q T D M) {s : State w} {σ₀ : σ} (hs : P s σ₀) :
+    (runTimePMF S I C c s σ₀).expect ENat.toENNReal ≤ T := by
+  have h1 := runTimePMF_top_eq_zero_iff.mp (h.runTimePMF_top hs)
+  rw [runTimePMF_expect, h1, tsub_self, zero_mul, add_zero]
+  simpa using (h s σ₀ hs).2
 
 end ProbTriple
+
+/-! ## A sanity check: a counting tape -/
+
+/-- A deterministic tape that always answers `7` and counts its calls. -/
+private def sevens : DImpl TapeOp ℕ 8 := fun _ _ n => some ([7], n + 1)
+
+private theorem sevens_lossless : sevens.toImpl.Lossless tapeSpec :=
+  DImpl.toImpl_lossless fun _ _ _ _ => ⟨_, _, rfl, rfl⟩
+
+/-- One draw then a copy, through `query`, `of_triple` and `seq`; the post reads the hidden
+call counter. -/
+example (C : CostModel) :
+    ProbTriple tapeSpec sevens.toImpl C (fun _ n => n = 0) (Stmt.rand 3 ;; .mov 4 3)
+      (fun s n => s.regs 4 = 7 ∧ n = 1) (1 + C.mov) 0 0 := by
+  have h₁ : ProbTriple tapeSpec sevens.toImpl C (fun _ n => n = 0) (Stmt.rand 3)
+      (fun s n => s.regs 3 = 7 ∧ n = 1) 1 0 0 := by
+    refine ProbTriple.query_of_lossless sevens_lossless rfl rfl (by decide) ?_
+    intro s n hn a n' ha _
+    simp only [sevens, DImpl.toImpl, PMF.pure_apply, Option.some.injEq, Prod.mk.injEq] at ha
+    split at ha
+    · rename_i h
+      obtain ⟨rfl, rfl⟩ := h
+      simp [hn]
+    · exact absurd rfl ha
+  have h₂ : Triple tapeSpec C (fun s => s.regs 3 = 7) (.mov 4 3 : Stmt TapeOp 8)
+      (fun s => s.regs 4 = 7) C.mov 0 0 :=
+    fun s hs => ⟨_, _, _, _, .mov, by simpa using hs, le_rfl, le_rfl, le_rfl⟩
+  have h := h₁.seq (ProbTriple.of_triple (I := sevens.toImpl) h₂ (· = 1))
+  exact h.conseq (fun _ _ h => h) (fun _ _ h => h) le_rfl (by simp) (by simp)
+
 end Caliper

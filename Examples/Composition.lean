@@ -3,61 +3,53 @@ import Caliper.Retry
 /-!
 # Composing randomized subroutines
 
-A retrying caller consumes an unbounded number of words. A callee then samples
-from the returned cursor. Its sample remains uniform, and expected costs add.
+A retrying caller makes an unbounded number of calls to the tape port. A callee then draws
+once more. Its draw remains uniform, and expected costs add. The sampler is stateless
+(`uniformImpl`), so there is no cursor to hand from caller to callee.
 -/
 
-open Caliper MeasureTheory
+open Caliper
 open scoped ENNReal
 
 namespace CaliperExamples.Composition
 
-/-- The callee is specified at every initial cursor and every caller output. -/
-theorem retry_then_sample :
-    ProbTriple .unit (fun _ : State 1 => True) (retryZero 0 ;; .rand 1)
-      (fun s => s.regs 0 = 0) 5 0 0 := by
-  have hsample : ProbTriple .unit (fun s : State 1 => s.regs 0 = 0) (.rand 1)
-      (fun s => s.regs 0 = 0) CostModel.unit.rand 0 0 := by
-    apply ProbTriple.rand
-    intro s hs v
-    simpa [State.setReg] using hs
-  have h := (retryZero_spec (w := 1) .unit 0).seq hsample
-  norm_num [CostModel.unit] at h
-  exact h
+/-- Expected costs add: retry (`4`) then one draw (`1`). -/
+example :
+    ProbTriple tapeSpec uniformImpl .unit (fun _ _ => True)
+      (retryZero 0 ;; Stmt.rand 1 : Stmt TapeOp 1) (fun s _ => s.regs 0 = 0) 5 0 0 :=
+  retry_then_sample
 
-/-- The next sample is uniform after a random-length retry, without conditioning
-on termination. The caller's almost-sure termination is proved separately. -/
+/-- The next sample is uniform after a random-length retry, without conditioning on
+termination. The caller's almost-sure termination is proved separately
+(`retryZero_almostSure`). -/
 example (s : State 1) (v : Word 1) :
-    resultProb .unit (retryZero 0 ;; .rand 1) s (fun s' _ _ _ => s'.regs 1 = v) =
-      (2 : ℝ≥0∞)⁻¹ := by
-  rw [resultProb_seq_rand]
-  have hsuccess : resultProb .unit (retryZero 0) s (fun _ _ _ _ => True) = 1 := by
-    apply (mem_ae_iff_prob_eq_one (measurableSet_exec _ _ _ _)).mp
-    filter_upwards [(retryZero_spec .unit 0 s trivial).1] with tape ht
-    obtain ⟨s', t, d, p, he, _, _, _⟩ := ht
-    exact ⟨s', t, d, p, he, trivial⟩
-  rw [hsuccess]
-  norm_num
+    wp tapeSpec uniformImpl .unit (retryZero 0 ;; Stmt.rand 1 : Stmt TapeOp 1) s ()
+      (fun r _ => ind (r.1.regs 1 = v)) = 2⁻¹ :=
+  retry_then_sample_uniform s v
 
-/-- Existing fixed-tape specifications remain usable for deterministic callees. -/
-example {c : Stmt 1} {Q : State 1 → Prop} {T : ℕ} {D M : ℤ}
-    (h : Triple .unit RandomTape.zero (fun s => s.regs 0 = 0) c Q T D M)
-    (hc : c.RandomFree) :
-    ProbTriple .unit (fun _ : State 1 => True) (retryZero 0 ;; c) Q
-      (4 + T) D (max 0 M) := by
-  have hseq := (retryZero_spec (w := 1) .unit 0).seq (ProbTriple.of_randomFree h hc)
+/-- Deterministic callees are specified once, by a query-free `Triple`, and run unchanged
+after a randomized caller. -/
+example {c : Stmt TapeOp 1} {Q : State 1 → Prop} {T : ℕ} {D M : ℤ}
+    (h : Triple tapeSpec .unit (fun s => s.regs 0 = 0) c Q T D M) :
+    ProbTriple tapeSpec uniformImpl .unit (fun _ _ => True) (retryZero 0 ;; c)
+      (fun s _ => Q s) (4 + T) D (max 0 M) := by
+  have hc := (ProbTriple.of_triple (I := uniformImpl) h (fun _ => True)).conseq
+    (P' := fun s _ => s.regs 0 = 0) (Q' := fun s _ => Q s)
+    (fun _ _ h => ⟨h, trivial⟩) (fun _ _ h => h.1) le_rfl le_rfl le_rfl
+  have hseq := (retryZero_spec (w := 1) .unit 0).seq hc
   norm_num [CostModel.unit] at hseq
   exact hseq
 
-/-- Elapsed time is external accounting: even radically different prices preserve
-all state changes and memory usage for the same tape. -/
-example {C C' : CostModel} {tape : RandomTape 64} {c : Stmt 64}
-    {s s' : State 64} {t : ℕ} {d p : ℤ} (h : Exec C tape c s s' t d p) :
-    ∃ t', Exec C' tape c s s' t' d p := h.withCostModel C'
+/-- Elapsed time is external accounting: even radically different costs preserve the
+transcript, all state changes and memory usage. -/
+example {S : OSpec TapeOp} {C C' : CostModel} {c : Stmt TapeOp 64} {s s' : State 64}
+    {τ : Transcript TapeOp 64} {t : ℕ} {d p : ℤ} (h : Exec S C c s τ s' t d p) :
+    ∃ t', Exec S C' c s τ s' t' d p := h.withCostModel C'
 
 /-- This tape fails twice, succeeds, and supplies a fresh word to the callee. -/
-example : (run .unit (fun i => if i = 2 then (0 : Word 1) else 1)
-    20 (retryZero 0 ;; .rand 1) (State.init 1)).map
-    (fun (s, t, _, _) => (s.regs 0, s.regs 1, s.tapePos, t)) = some (0, 1, 4, 7) := rfl
+example : (run tapeSpec .unit (tapeD fun i => if i = 2 then (0 : Word 1) else 1) 20
+    (retryZero 0 ;; Stmt.rand 1 : Stmt TapeOp 1) (State.init 1) 0).map
+    (fun (s, pos, _, t, _, _) => (s.regs 0, s.regs 1, pos, t)) = some (0, 1, 4, 7) := by
+  decide
 
 end CaliperExamples.Composition

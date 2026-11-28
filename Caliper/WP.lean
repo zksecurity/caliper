@@ -1,10 +1,11 @@
-import CaliperOracle.Trace
+import Caliper.Impl
+import Caliper.PMF
 
 /-!
 # The terminating-run expectation
 
-The one semantic functional of the oracle prototype (design of record `docs/design/oracles.md`
-§3). Three layers meet here:
+The one semantic functional of Caliper's probabilistic layer (design of record
+`docs/design/oracles.md` §3). Three layers meet here:
 
 * `Exec` is relational in the answers;
 * `res S C c s τ` is the *unique* outcome of the terminating transcript `τ`, if any
@@ -18,22 +19,27 @@ divergence and oracle aborts contribute nothing; nothing is conditioned on termi
 `wp` is the transcript-blind special case.
 
 Laws:
-* linearity and monotonicity (`wpT_add`, `wpT_const_mul`, `wpT_mono`);
+* linearity and monotonicity (`wpT_add`, `wpT_const_mul`, `wpT_tsum`, `wpT_mono`);
 * **Kraft** (`wpT_one_le_one`): total terminating mass is at most one, for every
   implementation, from `kraft` and `Exec.coherent`;
 * **exact sequencing** (`wpT_seq`): an equality, from the chain rule `trace_append` and
   `Exec.prefix_unique`, with no independence or freshness side condition;
 * branching, one call (`wp_query`), deterministic code (`wpT_of_trace_eq_one`,
-  `wp_of_exec_nil`);
+  `wp_of_exec_nil`), and interpreter runs as replay certificates (`wpT_of_run_cert`,
+  `wpT_of_run`);
 * **time is unobservable** (`wpT_withCostModel`, G10): an observable that ignores time has
-  the same expectation under every price table.
+  the same expectation under every cost table.
+
+The **runtime law** `runTimePMF` packages the time observable as a PMF on `ℕ∞`: the atom at
+`n` is the probability of terminating safely in time `n` (`runTimePMF_coe`), and the atom at
+`⊤` is the mass that faults, diverges or aborts (`runTimePMF_top`). Its expectations are
+expectations of the time observable plus the `⊤` atom (`runTimePMF_expect`), and a run
+that calls no oracle has a point-mass law (`runTimePMF_of_exec_nil`).
 -/
 
 open scoped ENNReal
 
-namespace Caliper.Oracle
-
-open Caliper (Reg BufId Word UnOp BinOp CostModel)
+namespace Caliper
 
 variable {ι κ σ ρ : Type} {w : ℕ}
 
@@ -42,13 +48,13 @@ variable {ι κ σ ρ : Type} {w : ℕ}
 /-- The unique outcome of `c` from `s` on the terminating transcript `τ`, or `none` when `τ`
 is not a terminating transcript of `c` from `s` (a fault, an ill-shaped answer, a
 transcript of the wrong shape, or a prefix of a longer run). -/
-noncomputable def res (S : OSpec ι) (C : OCost ι) (c : Stmt ι w) (s : State w)
+noncomputable def res (S : OSpec ι) (C : CostModel) (c : Stmt ι w) (s : State w)
     (τ : Transcript ι w) : Option (Outcome w) := by
   classical
   exact if h : ∃ r : Outcome w, Exec S C c s τ r.1 r.2.1 r.2.2.1 r.2.2.2
     then some (Classical.choose h) else none
 
-variable {S : OSpec ι} {C : OCost ι}
+variable {S : OSpec ι} {C : CostModel}
 
 theorem res_eq_some_iff {c : Stmt ι w} {s : State w} {τ : Transcript ι w} {r : Outcome w} :
     res S C c s τ = some r ↔ Exec S C c s τ r.1 r.2.1 r.2.2.1 r.2.2.2 := by
@@ -118,12 +124,12 @@ theorem ev_ne_zero {o : Option (Outcome w)} {g : Outcome w → ℝ≥0∞} (h : 
 the transcript, the outcome and the final hidden state) over terminating runs: a countable
 sum over transcripts and final hidden states of the transcript weight. Faults, divergence
 and oracle aborts contribute nothing; nothing is conditioned on termination. -/
-noncomputable def wpT (S : OSpec ι) (I : Impl ι σ w) (C : OCost ι) (c : Stmt ι w)
+noncomputable def wpT (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (c : Stmt ι w)
     (s : State w) (σ₀ : σ) (f : Transcript ι w → Outcome w → σ → ℝ≥0∞) : ℝ≥0∞ :=
   ∑' τ, ∑' σ', trace I σ₀ τ σ' * ev (res S C c s τ) (fun r => f τ r σ')
 
 /-- The transcript-blind functional. -/
-noncomputable abbrev wp (S : OSpec ι) (I : Impl ι σ w) (C : OCost ι) (c : Stmt ι w)
+noncomputable abbrev wp (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (c : Stmt ι w)
     (s : State w) (σ₀ : σ) (f : Outcome w → σ → ℝ≥0∞) : ℝ≥0∞ :=
   wpT S I C c s σ₀ (fun _ r σ' => f r σ')
 
@@ -196,8 +202,22 @@ theorem wp_const_mul (a : ℝ≥0∞) (f : Outcome w → σ → ℝ≥0∞) :
     wp S I C c s σ₀ (fun r σ' => a * f r σ') = a * wp S I C c s σ₀ f :=
   wpT_const_mul a (fun _ r σ' => f r σ')
 
+/-- `wpT` commutes with countable sums of observables. -/
+theorem wpT_tsum {α : Type*} (g : α → Transcript ι w → Outcome w → σ → ℝ≥0∞) :
+    wpT S I C c s σ₀ (fun τ r σ' => ∑' a, g a τ r σ') = ∑' a, wpT S I C c s σ₀ (g a) := by
+  unfold wpT
+  simp_rw [ev_tsum, ← ENNReal.tsum_mul_left]
+  calc ∑' τ, ∑' σ', ∑' a, trace I σ₀ τ σ' * ev (res S C c s τ) (fun r => g a τ r σ')
+      = ∑' τ, ∑' a, ∑' σ', trace I σ₀ τ σ' * ev (res S C c s τ) (fun r => g a τ r σ') := by
+        congr 1; funext τ; exact tsum_comm
+    _ = _ := tsum_comm
+
+theorem wp_tsum {α : Type*} (g : α → Outcome w → σ → ℝ≥0∞) :
+    wp S I C c s σ₀ (fun r σ' => ∑' a, g a r σ') = ∑' a, wp S I C c s σ₀ (g a) :=
+  wpT_tsum (fun a _ r σ' => g a r σ')
+
 /-- The terminating transcripts of a program from a fixed state form a strategy set. -/
-theorem stratSet_terminating (S : OSpec ι) (C : OCost ι) (c : Stmt ι w) (s : State w) :
+theorem stratSet_terminating (S : OSpec ι) (C : CostModel) (c : Stmt ι w) (s : State w) :
     StratSet {τ : Transcript ι w | res S C c s τ ≠ none} := by
   intro τ₁ h₁ τ₂ h₂
   obtain ⟨r₁, hr₁⟩ := Option.ne_none_iff_exists'.mp h₁
@@ -425,7 +445,7 @@ well-shaped call site and a well-shaped answer (G1). -/
 theorem res_query {o : ι} {dsts args : List Reg} {s : State w} (a : List (Word w)) :
     res S C (.query o dsts args) s [⟨o, args.map s.regs, a⟩] =
       if args.length = S.dom o ∧ dsts.length = S.cod o ∧ dsts.Nodup ∧ a.length = S.cod o
-      then some (s.setRegs dsts a, C.query o, 0, 0) else none := by
+      then some (s.setRegs dsts a, 1, 0, 0) else none := by
   split
   · rename_i h
     obtain ⟨ha, hd, hn, hans⟩ := h
@@ -453,7 +473,7 @@ theorem wpT_query (I : Impl ι σ w) (o : ι) (dsts args : List Reg) (s : State 
     wpT S I C (.query o dsts args) s σ₀ f =
       ∑' a, ∑' σ', I o (args.map s.regs) σ₀ (some (a, σ')) *
         (if args.length = S.dom o ∧ dsts.length = S.cod o ∧ dsts.Nodup ∧ a.length = S.cod o
-          then f [⟨o, args.map s.regs, a⟩] (s.setRegs dsts a, C.query o, 0, 0) σ' else 0) := by
+          then f [⟨o, args.map s.regs, a⟩] (s.setRegs dsts a, 1, 0, 0) σ' else 0) := by
   unfold wpT
   let g : List (Word w) → Transcript ι w := fun a => [⟨o, args.map s.regs, a⟩]
   have hg : Function.Injective g := by
@@ -479,7 +499,7 @@ theorem wp_query (I : Impl ι σ w) {o : ι} {dsts args : List Reg} (s : State w
     (f : Outcome w → σ → ℝ≥0∞) :
     wp S I C (.query o dsts args) s σ₀ f =
       ∑' a, ∑' σ', I o (args.map s.regs) σ₀ (some (a, σ')) *
-        (if a.length = S.cod o then f (s.setRegs dsts a, C.query o, 0, 0) σ' else 0) := by
+        (if a.length = S.cod o then f (s.setRegs dsts a, 1, 0, 0) σ' else 0) := by
   rw [wp, wpT_query]
   congr 1; funext a; congr 1; funext σ'
   simp only [ha, hd, hn, true_and]
@@ -534,6 +554,38 @@ theorem wp_of_exec_nil {I : Impl ι σ w} {c : Stmt ι w} {s : State w} {σ₀ :
     (f : Outcome w → σ → ℝ≥0∞) : wp S I C c s σ₀ f = f r σ₀ :=
   wpT_of_exec_nil he _
 
+/-! ## Interpreter certificates
+
+`Exec` mentions no implementation, so a transcript recorded by the interpreter `run`
+certifies the run under every implementation that gives it weight one: the interpreter can
+be run against a reference implementation and its transcript checked against another. -/
+
+/-- The outcome `res` of the recorded transcript is the interpreter's result. -/
+theorem res_of_run {ρ : Type} {H : DImpl ι ρ w} {f : ℕ} {c : Stmt ι w} {s s' : State w}
+    {st st' : ρ} {τ : Transcript ι w} {t : ℕ} {d p : ℤ}
+    (h : run S C H f c s st = some (s', st', τ, t, d, p)) :
+    res S C c s τ = some (s', t, d, p) :=
+  res_of_exec (run_sound f h).1
+
+/-- **Replay certificate.** A transcript recorded against `H` certifies the run under any
+implementation `I` giving it weight one: `wpT` against `I` is the point evaluation at the
+interpreter's outcome. `I` need not be `H`. -/
+theorem wpT_of_run_cert {ρ : Type} {H : DImpl ι ρ w} {I : Impl ι σ w} {f : ℕ} {c : Stmt ι w}
+    {s s' : State w} {st st' : ρ} {τ : Transcript ι w} {t : ℕ} {d p : ℤ}
+    (h : run S C H f c s st = some (s', st', τ, t, d, p)) {σ₀ σ₁ : σ}
+    (ht : trace I σ₀ τ σ₁ = 1) (g : Transcript ι w → Outcome w → σ → ℝ≥0∞) :
+    wpT S I C c s σ₀ g = g τ (s', t, d, p) σ₁ :=
+  wpT_of_trace_eq_one (r := (s', t, d, p)) (run_sound f h).1 ht g
+
+/-- Against the interpreter's own implementation, `wpT` is the point evaluation at the
+interpreter's result. -/
+theorem wpT_of_run {H : DImpl ι σ w} {f : ℕ} {c : Stmt ι w} {s s' : State w} {st st' : σ}
+    {τ : Transcript ι w} {t : ℕ} {d p : ℤ}
+    (h : run S C H f c s st = some (s', st', τ, t, d, p))
+    (g : Transcript ι w → Outcome w → σ → ℝ≥0∞) :
+    wpT S H.toImpl C c s st g = g τ (s', t, d, p) st' :=
+  wpT_of_run_cert h ((trace_toImpl_eq_one_iff H st st' τ).mpr (run_sound f h).2) g
+
 /-- The expectation of `skip`. -/
 theorem wpT_skip (I : Impl ι σ w) (s : State w) (σ₀ : σ)
     (f : Transcript ι w → Outcome w → σ → ℝ≥0∞) :
@@ -543,7 +595,7 @@ theorem wpT_skip (I : Impl ι σ w) (s : State w) (σ₀ : σ)
 /-! ## Time is unobservable -/
 
 /-- Repricing changes only the time component of an outcome. -/
-theorem res_withCostModel (C C' : OCost ι) (c : Stmt ι w) (s : State w) (τ : Transcript ι w) :
+theorem res_withCostModel (C C' : CostModel) (c : Stmt ι w) (s : State w) (τ : Transcript ι w) :
     (res S C c s τ).map (fun r => (r.1, r.2.2)) = (res S C' c s τ).map (fun r => (r.1, r.2.2)) := by
   cases h : res S C c s τ with
   | none =>
@@ -560,9 +612,9 @@ theorem res_withCostModel (C C' : OCost ι) (c : Stmt ι w) (s : State w) (τ : 
 
 /-- **Time is invisible to programs and oracles (G10).** An observable that ignores elapsed
 time (it may read the transcript, the final state, both memory costs and the hidden state)
-has the same expectation under every price table. Implementations take no time and no
+has the same expectation under every cost table. Implementations take no time and no
 cost table, so they cannot observe it either. -/
-theorem wpT_withCostModel (I : Impl ι σ w) (C C' : OCost ι) (c : Stmt ι w) (s : State w)
+theorem wpT_withCostModel (I : Impl ι σ w) (C C' : CostModel) (c : Stmt ι w) (s : State w)
     (σ₀ : σ) (f : Transcript ι w → State w → ℤ → ℤ → σ → ℝ≥0∞) :
     wpT S I C c s σ₀ (fun τ r σ' => f τ r.1 r.2.2.1 r.2.2.2 σ') =
       wpT S I C' c s σ₀ (fun τ r σ' => f τ r.1 r.2.2.1 r.2.2.2 σ') := by
@@ -575,10 +627,96 @@ theorem wpT_withCostModel (I : Impl ι σ w) (C C' : OCost ι) (c : Stmt ι w) (
   rw [key, key, res_withCostModel C C']
 
 /-- `wpT_withCostModel` for transcript-blind observables. -/
-theorem wp_withCostModel (I : Impl ι σ w) (C C' : OCost ι) (c : Stmt ι w) (s : State w)
+theorem wp_withCostModel (I : Impl ι σ w) (C C' : CostModel) (c : Stmt ι w) (s : State w)
     (σ₀ : σ) (f : State w → ℤ → ℤ → σ → ℝ≥0∞) :
     wp S I C c s σ₀ (fun r σ' => f r.1 r.2.2.1 r.2.2.2 σ') =
       wp S I C' c s σ₀ (fun r σ' => f r.1 r.2.2.1 r.2.2.2 σ') :=
   wpT_withCostModel I C C' c s σ₀ (fun _ s' d p σ' => f s' d p σ')
 
-end Caliper.Oracle
+/-! ## The runtime law -/
+
+/-- The point indicators on `ℕ∞` sum to one. -/
+theorem tsum_ind_coe_eq (n : ℕ) : ∑' t : ℕ∞, ind ((n : ℕ∞) = t) = 1 := by
+  rw [tsum_eq_single (n : ℕ∞)]
+  · exact ind_true rfl
+  · intro t ht
+    exact ind_false (Ne.symm ht)
+
+/-- **The law of the running time**, as a PMF on `ℕ∞`: the atom at `n` is the probability of
+terminating safely in time `n`; the atom at `⊤` collects the mass that faults, diverges or
+aborts. Nothing is conditioned on termination. -/
+noncomputable def runTimePMF (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (c : Stmt ι w)
+    (s : State w) (σ₀ : σ) : PMF ℕ∞ :=
+  ⟨fun t => wp S I C c s σ₀ (fun o _ => ind ((o.2.1 : ℕ∞) = t)) +
+      if t = ⊤ then 1 - wp S I C c s σ₀ (fun _ _ => 1) else 0, by
+    rw [CompleteLattice.summable.hasSum_iff, tsum_add, ← wp_tsum, tsum_ite_eq]
+    simp_rw [tsum_ind_coe_eq]
+    exact add_tsub_cancel_of_le wp_one_le_one⟩
+
+section runTime
+
+variable {I : Impl ι σ w} {c : Stmt ι w} {s : State w} {σ₀ : σ}
+
+theorem runTimePMF_apply (t : ℕ∞) :
+    runTimePMF S I C c s σ₀ t = wp S I C c s σ₀ (fun o _ => ind ((o.2.1 : ℕ∞) = t)) +
+      if t = ⊤ then 1 - wp S I C c s σ₀ (fun _ _ => 1) else 0 := rfl
+
+/-- A finite atom is the probability of terminating safely in exactly that time. -/
+theorem runTimePMF_coe (n : ℕ) :
+    runTimePMF S I C c s σ₀ n = wp S I C c s σ₀ (fun o _ => ind (o.2.1 = n)) := by
+  rw [runTimePMF_apply, ite_eq_right (ENat.natCast_ne_top n), add_zero]
+  simp only [Nat.cast_inj]
+
+/-- The atom at `⊤` is the mass that does not terminate safely. -/
+theorem runTimePMF_top :
+    runTimePMF S I C c s σ₀ ⊤ = 1 - wp S I C c s σ₀ (fun _ _ => 1) := by
+  rw [runTimePMF_apply, ite_eq_left rfl]
+  have h0 : wp S I C c s σ₀ (fun o _ => ind ((o.2.1 : ℕ∞) = ⊤)) = 0 := by
+    have : (fun (o : Outcome w) (_ : σ) => ind ((o.2.1 : ℕ∞) = ⊤)) = fun _ _ => 0 := by
+      funext o _; exact ind_false (ENat.natCast_ne_top _)
+    rw [this]
+    exact le_antisymm (wp_const_le 0) zero_le
+  rw [h0, zero_add]
+
+/-- Zero mass at `⊤` is exactly almost-sure safe termination. -/
+theorem runTimePMF_top_eq_zero_iff :
+    runTimePMF S I C c s σ₀ ⊤ = 0 ↔ wp S I C c s σ₀ (fun _ _ => 1) = 1 := by
+  rw [runTimePMF_top, tsub_eq_zero_iff_le]
+  exact ⟨fun h => le_antisymm wp_one_le_one h, fun h => h.ge⟩
+
+/-- **Expectations of the runtime law**: the expectation of the observable on the time of
+terminating runs, plus the `⊤` atom's contribution. -/
+theorem runTimePMF_expect (f : ℕ∞ → ℝ≥0∞) :
+    (runTimePMF S I C c s σ₀).expect f =
+      wp S I C c s σ₀ (fun o _ => f o.2.1) + (1 - wp S I C c s σ₀ (fun _ _ => 1)) * f ⊤ := by
+  classical
+  unfold PMF.expect
+  simp only [runTimePMF_apply, add_mul, ite_mul, zero_mul]
+  rw [tsum_add, tsum_ite_eq]
+  congr 1
+  simp_rw [mul_comm _ (f _), ← wp_const_mul]
+  rw [← wp_tsum]
+  congr 1; funext o _
+  rw [tsum_eq_single (o.2.1 : ℕ∞)]
+  · rw [ind_true rfl, mul_one]
+  · intro t ht
+    rw [ind_false (Ne.symm ht), mul_zero]
+
+/-- A run time that is certain gives a point-mass runtime law. -/
+theorem runTimePMF_eq_pure {n : ℕ} (h : wp S I C c s σ₀ (fun o _ => ind (o.2.1 = n)) = 1) :
+    runTimePMF S I C c s σ₀ = PMF.pure (n : ℕ∞) :=
+  PMF.eq_pure_of_apply_eq_one (by rw [runTimePMF_coe, h])
+
+/-- A program with no terminating run has all its mass at `⊤`. -/
+theorem runTimePMF_eq_pure_top (h : wp S I C c s σ₀ (fun _ _ => 1) = 0) :
+    runTimePMF S I C c s σ₀ = PMF.pure ⊤ :=
+  PMF.eq_pure_of_apply_eq_one (by rw [runTimePMF_top, h, tsub_zero])
+
+/-- A run that calls no oracle fixes the runtime law, whatever the implementation. -/
+theorem runTimePMF_of_exec_nil {s' : State w} {t : ℕ} {d p : ℤ}
+    (he : Exec S C c s [] s' t d p) : runTimePMF S I C c s σ₀ = PMF.pure (t : ℕ∞) :=
+  runTimePMF_eq_pure (by rw [wp_of_exec_nil (r := (s', t, d, p)) he]; exact ind_true rfl)
+
+end runTime
+
+end Caliper

@@ -1,4 +1,4 @@
-import CaliperOracle.Logic
+import Caliper.ProbTriple
 
 /-!
 # Lifting and transfer (R5)
@@ -18,32 +18,27 @@ record `docs/design/oracles.md` §5, graft G4).
   is the small implementation's weight on the viewed state, pushed through `put`.
 * **The functional.** `wp_embed`: the expectation of a renamed program in the big world
   is the expectation of the original program in the small world, against the restricted
-  interface and the *restricted price table* `C'.comap E.e`. The observable sees the
+  interface, under the same cost table. The observable sees the
   renamed transcript and the final big state `E.put st a'`.
 * **Transfer.** `ProbTriple.lift` keeps `T`, `D`, `M` unchanged. The pre- and
   postconditions are read through the lens, and any invariant `R` of the big state that
   `put` preserves is framed. `ProbTriple.lift_frame` is the case "the rest of the oracle
   state is untouched" (`Embed.Frame`). `ProbTriple.frame_inl` and `frame_inr` are the
-  side-by-side cases. `ProbTripleE.lift`, `Triple.lift` and `TripleD.lift` are the
-  analogues for the other judgments, and `ProbTriple.mapO_iff` is exact transfer along a
-  port renaming.
+  side-by-side cases. `ProbTripleE.lift` and `TripleD.lift` are the analogues for the
+  other judgments (query-free code needs no lift: `Triple.respec`, `Triple.mapO`), and
+  `ProbTriple.mapO_iff` is exact transfer along a port renaming.
 * **Data refinement.** `ProbTriple.abstract` changes the implementation along a state
   abstraction `π` whose pushforward is the abstract implementation, step by step. It
   covers a counting sampler versus a stateless one, or a cursor versus no cursor. As
   §9/G11 notes, it does *not* cover eager versus lazy random oracles.
 
-**Prices.** A subroutine is proved for every table `C : OCost ι` (Caliper's convention),
-with its bound written in terms of `C.query o`. At the lift it is used at `C'.comap E.e`.
-`OCost.comap` is a structure update, so `(C'.comap Sum.inl).query o` *is*
-`C'.query (.inl o)` by `rfl`, and the lifted bound needs no rewriting (see the examples at
-the end of this file).
+**Costs.** Every call costs one time unit (`Exec.query`), so a lifted specification keeps
+its bound verbatim: the cost table is the same in both worlds, and nothing is repriced.
 -/
 
 open scoped ENNReal
 
-namespace Caliper.Oracle
-
-open Caliper (Reg BufId Word UnOp BinOp CostModel)
+namespace Caliper
 
 variable {ι κ μ σ ρ ν : Type} {w : ℕ}
 
@@ -298,14 +293,14 @@ end Embed
 
 section transfer
 
-variable {S : OSpec ι} {I : Impl ι σ w} {S' : OSpec κ} {J : Impl κ ρ w} {C' : OCost κ}
+variable {S : OSpec ι} {I : Impl ι σ w} {S' : OSpec κ} {J : Impl κ ρ w} {C' : CostModel}
 
 /-- The outcome of a renamed transcript of a renamed program is the original outcome,
-against the restricted interface and price table. -/
+against the restricted interface. -/
 theorem res_mapO {e : ι → κ} (he : Function.Injective e) (c : Stmt ι w) (s : State w)
     (τ : Transcript ι w) :
-    res S' C' (c.mapO e) s (τ.map (Query.map e)) = res (S'.comap e) (C'.comap e) c s τ := by
-  cases h : res (S'.comap e) (C'.comap e) c s τ with
+    res S' C' (c.mapO e) s (τ.map (Query.map e)) = res (S'.comap e) C' c s τ := by
+  cases h : res (S'.comap e) C' c s τ with
   | some r => exact res_eq_some_iff.mpr ((res_eq_some_iff.mp h).mapO e)
   | none =>
     refine res_eq_none_iff'.mpr fun s' t d p he' => ?_
@@ -320,7 +315,7 @@ theorem wpT_mapO_eq_tsum {e : ι → κ} (he : Function.Injective e) (c : Stmt �
     (s : State w) (st : ρ) (f : Transcript κ w → Outcome w → ρ → ℝ≥0∞) :
     wpT S' J C' (c.mapO e) s st f =
       ∑' τ, ∑' st', trace J st (τ.map (Query.map e)) st' *
-        ev (res (S'.comap e) (C'.comap e) c s τ) (fun r => f (τ.map (Query.map e)) r st') := by
+        ev (res (S'.comap e) C' c s τ) (fun r => f (τ.map (Query.map e)) r st') := by
   unfold wpT
   have hinj : Function.Injective (List.map (Query.map (w := w) e)) :=
     List.map_injective_iff.mpr (Query.map_injective he)
@@ -335,13 +330,13 @@ theorem wpT_mapO_eq_tsum {e : ι → κ} (he : Function.Injective e) (c : Stmt �
       exact ⟨τ, rfl⟩
 
 /-- **The functional through an embedding.** Running the renamed program in the big world
-is running the original in the small world, from the viewed state, against the restricted
-price table, with the final big state rebuilt by `put`. The observable sees the renamed
+is running the original in the small world, from the viewed state, under the same cost
+table, with the final big state rebuilt by `put`. The observable sees the renamed
 transcript. -/
 theorem wp_embed (E : Embed S I S' J) (c : Stmt ι w) (s : State w) (st : ρ)
     (f : Transcript κ w → Outcome w → ρ → ℝ≥0∞) :
     wpT S' J C' (c.mapO E.e) s st f =
-      wpT S I (C'.comap E.e) c s (E.get st)
+      wpT S I C' c s (E.get st)
         (fun τ r a' => f (τ.map (Query.map E.e)) r (E.put st a')) := by
   rw [wpT_mapO_eq_tsum E.inj, E.spec]
   unfold wpT
@@ -356,15 +351,15 @@ theorem wp_embed (E : Embed S I S' J) (c : Stmt ι w) (s : State w) (st : ρ)
 theorem wp_embed' (E : Embed S I S' J) (c : Stmt ι w) (s : State w) (st : ρ)
     (f : Outcome w → ρ → ℝ≥0∞) :
     wp S' J C' (c.mapO E.e) s st f =
-      wp S I (C'.comap E.e) c s (E.get st) (fun r a' => f r (E.put st a')) :=
+      wp S I C' c s (E.get st) (fun r a' => f r (E.put st a')) :=
   wp_embed E c s st (fun _ r st' => f r st')
 
 /-- **Exact transfer along a port renaming**: the renamed program in the big world is the
-original against the restricted interface, implementation and price table. -/
+original against the restricted interface and implementation. -/
 theorem wpT_mapO {e : ι → κ} (he : Function.Injective e) (c : Stmt ι w) (s : State w)
     (st : ρ) (f : Transcript κ w → Outcome w → ρ → ℝ≥0∞) :
     wpT S' J C' (c.mapO e) s st f =
-      wpT (S'.comap e) (J.comap e) (C'.comap e) c s st
+      wpT (S'.comap e) (J.comap e) C' c s st
         (fun τ r st' => f (τ.map (Query.map e)) r st') :=
   wp_embed (Embed.comap S' J he) c s st f
 
@@ -374,7 +369,7 @@ framed. -/
 theorem ProbTripleE.lift (E : Embed S I S' J) {R : ρ → Prop}
     (hR : ∀ st a, R st → R (E.put st a)) {P Q : State w → σ → Prop} {c : Stmt ι w}
     {T G : State w → σ → ℝ≥0∞} {D M : ℤ}
-    (h : ProbTripleE S I (C'.comap E.e) P c Q T G D M) :
+    (h : ProbTripleE S I C' P c Q T G D M) :
     ProbTripleE S' J C' (fun s st => P s (E.get st) ∧ R st) (c.mapO E.e)
       (fun s st => Q s (E.get st) ∧ R st) (fun s st => T s (E.get st))
       (fun s st => G s (E.get st)) D M := by
@@ -388,13 +383,12 @@ theorem ProbTripleE.lift (E : Embed S I S' J) {R : ρ → Prop}
     simp only [E.get_put]
     exact h2
 
-/-- **THE transfer theorem (R5).** A specification proved in the small world, at the
-restricted price table, holds for the renamed program in the big world with the same
-`T`, `D`, `M`. Pre- and postconditions are read through the lens; any invariant `R` of the
+/-- **THE transfer theorem (R5).** A specification proved in the small world holds for the
+renamed program in the big world with the same `T`, `D`, `M`. Pre- and postconditions are read through the lens; any invariant `R` of the
 big state preserved by `put` (the rest of the oracle state, say) is framed. -/
 theorem ProbTriple.lift (E : Embed S I S' J) {R : ρ → Prop}
     (hR : ∀ st a, R st → R (E.put st a)) {P Q : State w → σ → Prop} {c : Stmt ι w}
-    {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S I (C'.comap E.e) P c Q T D M) :
+    {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S I C' P c Q T D M) :
     ProbTriple S' J C' (fun s st => P s (E.get st) ∧ R st) (c.mapO E.e)
       (fun s st => Q s (E.get st) ∧ R st) T D M :=
   ProbTripleE.iff_probTriple.mp ((ProbTripleE.iff_probTriple.mpr h).lift E hR)
@@ -402,14 +396,14 @@ theorem ProbTriple.lift (E : Embed S I S' J) {R : ρ → Prop}
 /-- Transfer with the outside of the view framed: the parts of the big state that the
 subroutine cannot see end as they started. -/
 theorem ProbTriple.lift_frame (E : Embed S I S' J) (st₀ : ρ) {P Q : State w → σ → Prop}
-    {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S I (C'.comap E.e) P c Q T D M) :
+    {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S I C' P c Q T D M) :
     ProbTriple S' J C' (fun s st => P s (E.get st) ∧ E.Frame st₀ st) (c.mapO E.e)
       (fun s st => Q s (E.get st) ∧ E.Frame st₀ st) T D M :=
   h.lift E fun _ a hf => hf.put a
 
 /-- Transfer without a frame. -/
 theorem ProbTriple.lift' (E : Embed S I S' J) {P Q : State w → σ → Prop} {c : Stmt ι w}
-    {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S I (C'.comap E.e) P c Q T D M) :
+    {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S I C' P c Q T D M) :
     ProbTriple S' J C' (fun s st => P s (E.get st)) (c.mapO E.e)
       (fun s st => Q s (E.get st)) T D M :=
   (h.lift E (R := fun _ => True) fun _ _ _ => trivial).conseq
@@ -419,39 +413,31 @@ theorem ProbTriple.lift' (E : Embed S I S' J) {P Q : State w → σ → Prop} {c
 theorem ProbTriple.mapO_iff {I : Impl κ σ w} {e : ι → κ} (he : Function.Injective e)
     {P Q : State w → σ → Prop} {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ} :
     ProbTriple S' I C' P (c.mapO e) Q T D M ↔
-      ProbTriple (S'.comap e) (I.comap e) (C'.comap e) P c Q T D M := by
+      ProbTriple (S'.comap e) (I.comap e) C' P c Q T D M := by
   simp only [ProbTriple, wp, wpT_mapO he]
-
-/-- A deterministic specification transfers along any renaming whose interface matches:
-the transcript stays empty. -/
-theorem Triple.lift {S : OSpec ι} {e : ι → κ} (hS : S'.comap e = S)
-    {P Q : State w → Prop} {c : Stmt ι w} {T : ℕ} {D M : ℤ}
-    (h : Triple S (C'.comap e) P c Q T D M) : Triple S' C' P (c.mapO e) Q T D M := by
-  subst hS
-  intro s hs
-  obtain ⟨s', t, d, p, he, hq, ht, hd, hm⟩ := h s hs
-  exact ⟨s', t, d, p, he.mapO e, hq, ht, hd, hm⟩
 
 /-- Transfer of a triple against a deterministic implementation. The produced transcript,
 renamed, has weight one in the big world (`Embed.trace_map` and the 0/1 law). -/
 theorem TripleD.lift {H : DImpl ι σ w} {H' : DImpl κ ρ w}
     (E : Embed S H.toImpl S' H'.toImpl) {R : ρ → Prop}
     (hR : ∀ st a, R st → R (E.put st a)) {P Q : State w → σ → Prop} {c : Stmt ι w}
-    {T : ℕ} {D M : ℤ} (h : TripleD S (C'.comap E.e) H P c Q T D M) :
+    {T : ℕ} {D M : ℤ} (h : TripleD S C' H P c Q T D M) :
     TripleD S' C' H' (fun s st => P s (E.get st) ∧ R st) (c.mapO E.e)
       (fun s st => Q s (E.get st) ∧ R st) T D M := by
   rintro s st ⟨hp, hr⟩
-  obtain ⟨τ, s', a', t, d, p, he, htr, hq, ht, hd, hm⟩ := h s (E.get st) hp
+  obtain ⟨τ, s', a', t, d, p, he, hrep, hq, ht, hd, hm⟩ := h s (E.get st) hp
+  have htr := (trace_toImpl_eq_one_iff H _ _ τ).mpr hrep
   refine ⟨τ.map (Query.map E.e), s', E.put st a', t, d, p, ?_, ?_,
     ⟨by rwa [E.get_put], hR _ _ hr⟩, ht, hd, hm⟩
   · have key : ∀ {S₀ : OSpec ι}, S'.comap E.e = S₀ →
-        Exec S₀ (C'.comap E.e) c s τ s' t d p →
+        Exec S₀ C' c s τ s' t d p →
         Exec S' C' (c.mapO E.e) s (τ.map (Query.map E.e)) s' t d p := by
       intro S₀ hS he₀
       subst hS
       exact he₀.mapO E.e
     exact key E.spec he
-  · rcases trace_toImpl_eq_zero_or_one H' st (E.put st a') (τ.map (Query.map E.e)) with h0 | h1
+  · rw [← trace_toImpl_eq_one_iff]
+    rcases trace_toImpl_eq_zero_or_one H' st (E.put st a') (τ.map (Query.map E.e)) with h0 | h1
     · exfalso
       rw [E.trace_map] at h0
       have := (tsum_eq_zero_iff.mp h0) a'
@@ -463,8 +449,8 @@ theorem TripleD.lift {H : DImpl ι σ w} {H' : DImpl κ ρ w}
 for the left-embedded program in the sum world, with any invariant of the right state
 framed. -/
 theorem ProbTriple.frame_inl {S₁ : OSpec ι} {S₂ : OSpec κ} {I : Impl ι σ w}
-    (J : Impl κ ρ w) {C : OCost (ι ⊕ κ)} {P Q : State w → σ → Prop} {c : Stmt ι w}
-    {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S₁ I (C.comap Sum.inl) P c Q T D M)
+    (J : Impl κ ρ w) {C : CostModel} {P Q : State w → σ → Prop} {c : Stmt ι w}
+    {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S₁ I C P c Q T D M)
     (R : ρ → Prop) :
     ProbTriple (S₁.sum S₂) (I.sum J) C (fun s st => P s st.1 ∧ R st.2) (c.mapO Sum.inl)
       (fun s st => Q s st.1 ∧ R st.2) T D M :=
@@ -472,8 +458,8 @@ theorem ProbTriple.frame_inl {S₁ : OSpec ι} {S₂ : OSpec κ} {I : Impl ι σ
 
 /-- The side-by-side frame for the right world. -/
 theorem ProbTriple.frame_inr {S₁ : OSpec ι} {S₂ : OSpec κ} (I : Impl ι σ w)
-    {J : Impl κ ρ w} {C : OCost (ι ⊕ κ)} {P Q : State w → ρ → Prop} {c : Stmt κ w}
-    {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S₂ J (C.comap Sum.inr) P c Q T D M)
+    {J : Impl κ ρ w} {C : CostModel} {P Q : State w → ρ → Prop} {c : Stmt κ w}
+    {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S₂ J C P c Q T D M)
     (R : σ → Prop) :
     ProbTriple (S₁.sum S₂) (I.sum J) C (fun s st => P s st.2 ∧ R st.1) (c.mapO Sum.inr)
       (fun s st => Q s st.2 ∧ R st.1) T D M :=
@@ -485,7 +471,7 @@ end transfer
 
 section abstract
 
-variable {S : OSpec ι} {C : OCost ι} {I : Impl ι σ w} {I' : Impl ι ρ w}
+variable {S : OSpec ι} {C : CostModel} {I : Impl ι σ w} {I' : Impl ι ρ w}
 
 /-- Weights through a state abstraction: summing the concrete weights over the fibre of an
 abstract final state gives the abstract weight. -/
@@ -567,38 +553,31 @@ theorem ProbTripleE.abstract (π : ρ → σ)
 
 end abstract
 
-/-! ## Prices reduce definitionally at the lift -/
+/-! ## Examples -/
 
 section examples
 
-/-- The restricted table of a left injection prices a port as its image does. -/
-example {κ : Type} (C : OCost (TapeOp ⊕ κ)) :
-    (C.comap Sum.inl).query .rand = C.query (.inl .rand) := rfl
-
-example {κ : Type} (C : OCost (TapeOp ⊕ κ)) : (C.comap Sum.inl).mov = C.mov := rfl
-
-/-- A tape-world bound stated for every table lifts into a side-by-side world with its
-price read off the big table, with no rewriting. -/
+/-- A tape-world bound stated for every table lifts into a side-by-side world with the same
+bound, under the same table. -/
 example {κ σ ρ : Type} {S₂ : OSpec κ} {I : Impl TapeOp σ w} {J : Impl κ ρ w}
     {P Q : State w → σ → Prop} {c : Stmt TapeOp w}
-    (h : ∀ C : OCost TapeOp, ProbTriple tapeSpec I C P c Q (C.query .rand + C.mov) 0 0)
-    (C : OCost (TapeOp ⊕ κ)) (R : ρ → Prop) :
+    (h : ∀ C : CostModel, ProbTriple tapeSpec I C P c Q (1 + C.mov) 0 0)
+    (C : CostModel) (R : ρ → Prop) :
     ProbTriple (tapeSpec.sum S₂) (I.sum J) C (fun s st => P s st.1 ∧ R st.2) (c.mapO Sum.inl)
-      (fun s st => Q s st.1 ∧ R st.2) (C.query (.inl .rand) + C.mov) 0 0 :=
-  (h (C.comap Sum.inl)).frame_inl J R
+      (fun s st => Q s st.1 ∧ R st.2) (1 + C.mov) 0 0 :=
+  (h C).frame_inl J R
 
-/-- Two levels deep, through `Embed.trans`: the price is `C.query (.inl (.inl .rand))`. -/
+/-- Two levels deep, through `Embed.trans`. -/
 example {κ μ σ ρ ν : Type} {S₂ : OSpec κ} {S₃ : OSpec μ} {I : Impl TapeOp σ w}
     {J : Impl κ ρ w} {K : Impl μ ν w} {P Q : State w → σ → Prop} {c : Stmt TapeOp w}
-    (h : ∀ C : OCost TapeOp, ProbTriple tapeSpec I C P c Q (C.query .rand) 0 0)
-    (C : OCost ((TapeOp ⊕ κ) ⊕ μ)) :
+    {C : CostModel} (h : ProbTriple tapeSpec I C P c Q 1 0 0) :
     ProbTriple ((tapeSpec.sum S₂).sum S₃) ((I.sum J).sum K) C (fun s st => P s st.1.1)
-      (c.mapO (Sum.inl ∘ Sum.inl)) (fun s st => Q s st.1.1) (C.query (.inl (.inl .rand))) 0 0 :=
-  (h _).lift' ((Embed.inl I J).trans (Embed.inl (I.sum J) K))
+      (c.mapO (Sum.inl ∘ Sum.inl)) (fun s st => Q s st.1.1) 1 0 0 :=
+  h.lift' ((Embed.inl I J).trans (Embed.inl (I.sum J) K))
 
 /-- Data refinement in use: any tape specification proved against a stateless sampler
 holds against the same sampler extended with a call counter. -/
-example {I : Impl TapeOp Unit w} {C : OCost TapeOp} {P Q : State w → Prop}
+example {I : Impl TapeOp Unit w} {C : CostModel} {P Q : State w → Prop}
     {c : Stmt TapeOp w} {T : ℝ≥0∞} {D M : ℤ}
     (h : ProbTriple tapeSpec I C (fun s _ => P s) c (fun s _ => Q s) T D M) :
     ProbTriple tapeSpec (fun o x n => (I o x ()).map (Option.map fun p => (p.1, n + 1))) C
@@ -612,4 +591,4 @@ example {I : Impl TapeOp Unit w} {C : OCost TapeOp} {P Q : State w → Prop}
 
 end examples
 
-end Caliper.Oracle
+end Caliper

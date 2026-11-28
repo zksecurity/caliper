@@ -1,10 +1,10 @@
-import CaliperOracle.Exec
+import Caliper.Core
 import Mathlib.Probability.ProbabilityMassFunction.Constructions
 
 /-!
 # Oracle implementations and transcript weights
 
-The distributional layer of the oracle prototype (design of record `docs/design/oracles.md` §3).
+The distributional layer of Caliper (design of record `docs/design/oracles.md` §3).
 `Exec` never mentions an oracle: it ranges over every answer. What an oracle *does* is an
 implementation, and its only contact with programs is the weight it gives a transcript.
 
@@ -12,8 +12,8 @@ implementation, and its only contact with programs is the weight it gives a tran
   words and a hidden state `σ` to a distribution over an answer and the next hidden state.
   `σ` is any type (no countability, no measurability). The answer is an `Option`: `none` is
   an *oracle abort* (G8), and its mass is lost exactly like the mass of a fault or of
-  divergence. `DImpl` is the executable, deterministic fragment, and `DImpl.toImpl` its
-  Dirac embedding.
+  divergence. `DImpl` (`Core.lean`) is the executable, deterministic fragment, and
+  `DImpl.toImpl` its Dirac embedding.
 * **Weights.** `trace I σ₀ τ σ'` is the probability that, started in hidden state `σ₀` and
   asked the questions recorded in `τ`, the implementation gives exactly the recorded
   answers and ends in `σ'`. It threads the hidden state and obeys a chain rule
@@ -30,9 +30,7 @@ implementation, and its only contact with programs is the weight it gives a tran
 
 open scoped ENNReal
 
-namespace Caliper.Oracle
-
-open Caliper (Reg BufId Word UnOp BinOp CostModel)
+namespace Caliper
 
 variable {ι κ σ ρ : Type} {w : ℕ}
 
@@ -67,10 +65,6 @@ argument words) and the hidden state to a distribution over an answer and the ne
 state. `none` is an oracle abort (G8): its mass is lost, like a fault. -/
 abbrev Impl (ι σ : Type) (w : ℕ) := ι → List (Word w) → σ → PMF (Option (List (Word w) × σ))
 
-/-- A deterministic implementation: the executable fragment (fixed tapes, a real hash, a
-concrete group, a seeded sampler). `none` is an abort. -/
-abbrev DImpl (ι σ : Type) (w : ℕ) := ι → List (Word w) → σ → Option (List (Word w) × σ)
-
 /-- A deterministic implementation as a Dirac-valued one. -/
 noncomputable def DImpl.toImpl (H : DImpl ι σ w) : Impl ι σ w :=
   fun o x st => PMF.pure (H o x st)
@@ -78,19 +72,11 @@ noncomputable def DImpl.toImpl (H : DImpl ι σ w) : Impl ι σ w :=
 /-- Restrict an implementation of the big interface to the ports in the image of `e`. -/
 def Impl.comap (I : Impl κ σ w) (e : ι → κ) : Impl ι σ w := fun o => I (e o)
 
-/-- Restrict a deterministic implementation along `e`. -/
-def DImpl.comap (H : DImpl κ σ w) (e : ι → κ) : DImpl ι σ w := fun o => H (e o)
-
 /-- Two implementations side by side on paired hidden states: a call to a left port moves
 only the left state, a call to a right port only the right state. -/
 noncomputable def Impl.sum (I : Impl ι σ w) (J : Impl κ ρ w) : Impl (ι ⊕ κ) (σ × ρ) w
   | .inl o, x, st => (I o x st.1).map (Option.map fun p => (p.1, (p.2, st.2)))
   | .inr o, x, st => (J o x st.2).map (Option.map fun p => (p.1, (st.1, p.2)))
-
-/-- Two deterministic implementations side by side. -/
-def DImpl.sum (H : DImpl ι σ w) (K : DImpl κ ρ w) : DImpl (ι ⊕ κ) (σ × ρ) w
-  | .inl o, x, st => (H o x st.1).map fun p => (p.1, (p.2, st.2))
-  | .inr o, x, st => (K o x st.2).map fun p => (p.1, (st.1, p.2))
 
 @[simp] theorem Impl.comap_apply (I : Impl κ σ w) (e : ι → κ) (o : ι) :
     I.comap e o = I (e o) := rfl
@@ -294,37 +280,6 @@ theorem trace_comap (I : Impl κ σ w) (e : ι → κ) (σ₀ σ' : σ) (τ : Tr
 
 /-! ### Deterministic implementations: weights are `0` or `1` -/
 
-/-- Replay a transcript against a deterministic implementation: the final hidden state if
-every recorded answer is the one the implementation gives, `none` otherwise. -/
-def DImpl.replay (H : DImpl ι σ w) : σ → Transcript ι w → Option σ
-  | st, [] => some st
-  | st, q :: τ =>
-    match H q.o q.arg st with
-    | some (a, st₁) => if a = q.ans then H.replay st₁ τ else none
-    | none => none
-
-@[simp] theorem DImpl.replay_nil (H : DImpl ι σ w) (st : σ) : H.replay st [] = some st := rfl
-
-theorem DImpl.replay_cons (H : DImpl ι σ w) (st : σ) (q : Query ι w) (τ : Transcript ι w) :
-    H.replay st (q :: τ) =
-      match H q.o q.arg st with
-      | some (a, st₁) => if a = q.ans then H.replay st₁ τ else none
-      | none => none := rfl
-
-/-- Replaying a concatenation replays the halves in turn. -/
-theorem DImpl.replay_append (H : DImpl ι σ w) (st : σ) (τ₁ τ₂ : Transcript ι w) :
-    H.replay st (τ₁ ++ τ₂) = (H.replay st τ₁).bind fun st₁ => H.replay st₁ τ₂ := by
-  induction τ₁ generalizing st with
-  | nil => rfl
-  | cons q τ ih =>
-    simp only [List.cons_append, DImpl.replay_cons]
-    rcases H q.o q.arg st with _ | ⟨a, st₁⟩
-    · rfl
-    · dsimp only
-      split
-      · exact ih st₁
-      · rfl
-
 open Classical in
 /-- **The weight of a transcript under a deterministic implementation** is `1` if replaying
 it ends in `st'`, and `0` otherwise. -/
@@ -520,4 +475,4 @@ theorem kraft (I : Impl ι σ w) {T : Set (Transcript ι w)} (hT : StratSet T) (
     _ ≤ 1 := kraft_bounded I N TN (fun τ (h : τ ∈ TN) => h.2)
         (hT.mono Set.inter_subset_left) σ₀
 
-end Caliper.Oracle
+end Caliper

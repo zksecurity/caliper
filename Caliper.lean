@@ -1,8 +1,15 @@
 import Caliper.Core
 import Caliper.Tape
-import Caliper.Probability
+import Caliper.PMF
+import Caliper.Impl
+import Caliper.WP
 import Caliper.ProbTriple
+import Caliper.Uniform
+import Caliper.Lift
+import Caliper.Loop
+import Caliper.Geometric
 import Caliper.Retry
+import Caliper.Count
 import Caliper.Triple
 import Caliper.Builder
 import Caliper.Render

@@ -74,6 +74,9 @@ Mnemonic → (format, opcode, f3, f7):
     are preassigned, so no runtime bump pointer is needed, and `memFree` does not
     reclaim arena space, each buffer's region being dedicated.
   - `memPop` on an empty buffer is a no-op, so branch over the decrement.
+* Oracle calls (`query`, tape draws `rand` included) are rejected with an explicit
+  error: the backend has no oracle-input mechanism. The lowering is generic in the
+  port type, so deterministic code lowers at whatever port type it is used at.
 * Programs end with `EBREAK`; the harness runs until it is reached.
 -/
 
@@ -225,15 +228,19 @@ def checkBranch (off : Int) : Except String Unit :=
   if off < 4096 ∧ -4096 ≤ off then .ok ()
   else .error s!"branch offset {off} out of B-type range (block too large)"
 
+/-- The lowering error for an oracle call, tape draws included. -/
+def queryUnsupported : String :=
+  "oracle calls are unsupported by the RV64 backend (no oracle-input mechanism)"
+
 /-- Lower one statement to position-independent code (all internal branches
 are relative). -/
-partial def lowerStmt (ctx : Ctx) : Stmt 64 → Except String (Array UInt32)
+partial def lowerStmt {ι : Type} (ctx : Ctx) : Stmt ι 64 → Except String (Array UInt32)
   | .skip => .ok #[]
   | .seq c₁ c₂ => do
     let a ← lowerStmt ctx c₁
     let b ← lowerStmt ctx c₂
     .ok (a ++ b)
-  | .rand _ => .error "rand requires a tape-input backend"
+  | .query .. => .error queryUnsupported
   | .imm d v => do
     let rd ← regMap d
     .ok (li rd v.toNat)
@@ -335,11 +342,13 @@ partial def lowerStmt (ctx : Ctx) : Stmt 64 → Except String (Array UInt32)
 
 /-- Lower a whole program: the statement, then `EBREAK` as the stop marker
 the harness runs to. -/
-def lowerProgram (ctx : Ctx) (c : Stmt 64) : Except String (Array UInt32) := do
+def lowerProgram {ι : Type} (ctx : Ctx) (c : Stmt ι 64) : Except String (Array UInt32) := do
   let w ← lowerStmt ctx c
   .ok (w.push ebreak)
 
--- Random instructions require an explicit tape backend.
-#guard lowerProgram (layout []) (.rand 0) == .error "rand requires a tape-input backend"
+-- Oracle calls, tape draws included, are rejected explicitly, also inside blocks.
+#guard lowerProgram (layout []) (Stmt.rand (ι := TapeOp) 0) == .error queryUnsupported
+#guard lowerProgram (layout [])
+    (.whileNZ (.imm 0 1) 0 (.query () [1, 2] [0] : Stmt Unit 64)) == .error queryUnsupported
 
 end CaliperTest.RV64

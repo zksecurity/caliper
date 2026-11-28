@@ -16,8 +16,14 @@ the layer for *writing* programs, a builder monad with
   through fresh temporaries,
 * structured control flow (`if_`, `while_`) whose guards are builder actions, so
   guard *cost* is real emitted code, never a free side condition,
-* subroutines as plain Lean functions `... → Build w α`; calling one splices its
+* subroutines as plain Lean functions `... → Build ι w α`; calling one splices its
   code in with fresh temporaries, so caller and callee cannot clash on registers.
+* oracle calls (`Build.query`), whose answer registers are fresh and whose count is
+  read off the interface, so builder-emitted calls are well-shaped by construction.
+  `Build.rand` is the tape draw for any port type with a tape (`HasTape`).
+
+The builder is generic in the port type `ι`, like the code it emits: deterministic
+subroutines are written once as `Build ι w α` and spliced into any oracle world.
 
 Everything here is generation-time only: `build` runs the monad and returns a plain
 `Stmt`, and that `Stmt` is what specs and cost theorems are about. The builder adds
@@ -32,77 +38,93 @@ buffer names are static, two different structures can never alias.
 
 namespace Caliper
 
-variable {w : ℕ}
+variable {ι : Type} {w : ℕ}
 
 /-- Builder state: fresh-name counters and the code emitted so far (in order). -/
-structure BuildState (w : ℕ) where
+structure BuildState (ι : Type) (w : ℕ) where
   nextReg : ℕ := 0
   nextBuf : ℕ := 0
   /-- Emitted code, in *reverse* order: prepending keeps generation linear, and
   `capture`/`build` reverse once at the end. -/
-  code : List (Stmt w) := []
+  code : List (Stmt ι w) := []
 
 /-- The program-builder monad. -/
-def Build (w : ℕ) (α : Type) := BuildState w → α × BuildState w
+def Build (ι : Type) (w : ℕ) (α : Type) := BuildState ι w → α × BuildState ι w
 
 namespace Build
 
-instance : Monad (Build w) where
+instance : Monad (Build ι w) where
   pure a := fun s => (a, s)
   bind m f := fun s => let (a, s') := m s; f a s'
 
 /-- Allocate a fresh register name: a counter bump, emitting no code. Naming a
 register is free; its cost to the register file is its *live range*, inferred by the
 liveness analysis (`Stmt.regPeak₀`, `Liveness.lean`). -/
-def freshReg : Build w Reg :=
+def freshReg : Build ι w Reg :=
   fun s => (s.nextReg, { s with nextReg := s.nextReg + 1 })
 
 /-- Declare the next register as a program input. Mechanically `freshReg`; the name
 states the intent. Inputs are by convention the first registers a program declares,
 so k `input`s land in registers 0..k-1 and callers preload exactly those. -/
-def input : Build w Reg := freshReg
+def input : Build ι w Reg := freshReg
 
-def freshBuf : Build w BufId :=
+def freshBuf : Build ι w BufId :=
   fun s => (s.nextBuf, { s with nextBuf := s.nextBuf + 1 })
 
-def emit (c : Stmt w) : Build w Unit :=
+/-- Allocate `n` fresh registers, in increasing order. -/
+def freshRegs : ℕ → Build ι w (List Reg)
+  | 0 => pure []
+  | n + 1 => do
+    let d ← freshReg
+    let ds ← freshRegs n
+    return d :: ds
+
+def emit (c : Stmt ι w) : Build ι w Unit :=
   fun s => ((), { s with code := c :: s.code })
 
-/-- Consume one tape word at runtime, placing it in a fresh register. -/
-def rand : Build w Reg := do
+/-- Call port `o` of the interface `S` on the argument registers `args`, placing the
+answer in `S.cod o` fresh registers (returned in order). The answer registers are
+distinct by construction; the argument count is the caller's to match `S.dom o`. -/
+def query (S : OSpec ι) (o : ι) (args : List Reg) : Build ι w (List Reg) := do
+  let dsts ← freshRegs (S.cod o)
+  emit (.query o dsts args)
+  return dsts
+
+/-- Consume one tape word at runtime, placing it in a fresh register (`Stmt.rand`). -/
+def rand [HasTape ι] : Build ι w Reg := do
   let d ← freshReg
   emit (.rand d)
   return d
 
 /-- Right-nested sequencing of a code list (no trailing `skip`). -/
-def seqAll : List (Stmt w) → Stmt w
+def seqAll : List (Stmt ι w) → Stmt ι w
   | [] => .skip
   | [c] => c
   | c :: cs => c ;; seqAll cs
 
 /-- Run a sub-builder, capturing its code instead of emitting it. Fresh-name counters
 keep advancing, so captured blocks never clash with the surrounding code. -/
-def capture {α : Type} (m : Build w α) : Build w (α × Stmt w) := fun s =>
+def capture {α : Type} (m : Build ι w α) : Build ι w (α × Stmt ι w) := fun s =>
   let (a, s') := m { s with code := [] }
   ((a, seqAll s'.code.reverse), { s' with code := s.code })
 
 /-- Run a builder to completion, returning its result and the generated program. -/
-def build {α : Type} (m : Build w α) : α × Stmt w :=
+def build {α : Type} (m : Build ι w α) : α × Stmt ι w :=
   let (a, s) := m {}
   (a, seqAll s.code.reverse)
 
 /-! ## Control flow -/
 
 /-- `if_ c thn els`: branch on register `c`. -/
-def if_ (c : Reg) (thn : Build w Unit) (els : Build w Unit := pure ()) :
-    Build w Unit := do
+def if_ (c : Reg) (thn : Build ι w Unit) (els : Build ι w Unit := pure ()) :
+    Build ι w Unit := do
   let (_, tc) ← capture thn
   let (_, ec) ← capture els
   emit (.ifNZ c tc ec)
 
 /-- `while_ guard body`: the guard is a builder action returning the register its
 verdict lands in; its code runs before every iteration check, and is billed there. -/
-def while_ (guard : Build w Reg) (body : Build w Unit) : Build w Unit := do
+def while_ (guard : Build ι w Reg) (body : Build ι w Unit) : Build ι w Unit := do
   let (r, gc) ← capture guard
   let (_, bc) ← capture body
   emit (.whileNZ gc r bc)
@@ -145,7 +167,7 @@ namespace Build
 
 /-- Compile an expression; the result register holds its value. A bare register
 compiles to itself (no code). -/
-def compileExp : Exp w → Build w Reg
+def compileExp : Exp w → Build ι w Reg
   | .reg r => pure r
   | .lit v => do
     let d ← freshReg
@@ -164,7 +186,7 @@ def compileExp : Exp w → Build w Reg
     return d
 
 /-- `assign d e`, i.e. `d ← e`, compiling operands as needed. -/
-def assign (d : Reg) (e : Exp w) : Build w Unit := do
+def assign (d : Reg) (e : Exp w) : Build ι w Unit := do
   match e with
   | .reg a => emit (.mov d a)
   | .lit v => emit (.imm d v)
@@ -179,7 +201,7 @@ def assign (d : Reg) (e : Exp w) : Build w Unit := do
 @[inherit_doc] infix:20 " <~ " => assign
 
 /-- Declare a fresh register initialized to `e`: `let x ← var e`. -/
-def var (e : Exp w) : Build w Reg := do
+def var (e : Exp w) : Build ι w Reg := do
   let d ← freshReg
   assign d e
   return d
@@ -213,7 +235,7 @@ The capacity is charged now, so pushes into it are memory-free. Emits a *dynamic
 `memAlloc`, whose charge `C.memAlloc + cap * C.allocPerWord` depends on the runtime
 capacity, so the emitted code is not `Stmt.Straight`. Prefer the statically priced
 `Mem.allocI` when the capacity is known at generation time. -/
-def alloc (n : Exp w) : Build w (Buf w) := do
+def alloc (n : Exp w) : Build ι w (Buf w) := do
   let rn ← Build.compileExp n
   let b ← Build.freshBuf
   Build.emit (.memAlloc b rn)
@@ -232,7 +254,7 @@ reads back a wrapped length while every theorem still holds. The autoparam close
 that hole: `Mem.allocI` requires `n < 2 ^ w`, discharged by `norm_num` at concrete
 capacities and suppliable explicitly otherwise. The proof is not threaded anywhere;
 it exists so that builder-produced programs keep `memLen` exact. -/
-def allocI (n : ℕ) (_h : n < 2 ^ w := by norm_num) : Build w (Buf w) := do
+def allocI (n : ℕ) (_h : n < 2 ^ w := by norm_num) : Build ι w (Buf w) := do
   let b ← Build.freshBuf
   Build.emit (.memAllocI b n)
   return ⟨b⟩
@@ -242,35 +264,35 @@ end Mem
 namespace Buf
 
 /-- Read `b[i]` into a fresh register. -/
-def load (b : Buf w) (i : Exp w) : Build w Reg := do
+def load (b : Buf w) (i : Exp w) : Build ι w Reg := do
   let ri ← Build.compileExp i
   let d ← Build.freshReg
   Build.emit (.memLoad d b.id ri)
   return d
 
 /-- Write `b[i] ← e`. -/
-def store (b : Buf w) (i e : Exp w) : Build w Unit := do
+def store (b : Buf w) (i e : Exp w) : Build ι w Unit := do
   let ri ← Build.compileExp i
   let re ← Build.compileExp e
   Build.emit (.memStore b.id ri re)
 
 /-- Append `e` to `b`. -/
-def push (b : Buf w) (e : Exp w) : Build w Unit := do
+def push (b : Buf w) (e : Exp w) : Build ι w Unit := do
   let re ← Build.compileExp e
   Build.emit (.memPush b.id re)
 
 /-- Drop `b`'s last element (a no-op on an empty buffer; keeps the capacity). -/
-def pop (b : Buf w) : Build w Unit :=
+def pop (b : Buf w) : Build ι w Unit :=
   Build.emit (.memPop b.id)
 
 /-- Length of `b`, in a fresh register. -/
-def len (b : Buf w) : Build w Reg := do
+def len (b : Buf w) : Build ι w Reg := do
   let d ← Build.freshReg
   Build.emit (.memLen d b.id)
   return d
 
 /-- Release `b`'s capacity. -/
-def free (b : Buf w) : Build w Unit :=
+def free (b : Buf w) : Build ι w Unit :=
   Build.emit (.memFree b.id)
 
 end Buf
@@ -293,7 +315,7 @@ structure PairR (w : ℕ) where
   snd : Reg
 
 /-- Allocate a fresh local pair. -/
-def Build.mkPairR : Build w (PairR w) := do
+def Build.mkPairR : Build ι w (PairR w) := do
   let a ← Build.freshReg
   let b ← Build.freshReg
   return ⟨a, b⟩
@@ -304,30 +326,46 @@ structure PairBuf (w : ℕ) where
 
 /-- Allocate an array of pairs with room for `nPairs` entries: 2·nPairs words,
 charged now, so pushes are memory-free. -/
-def Build.mkPairBuf (nPairs : Exp w) : Build w (PairBuf w) := do
+def Build.mkPairBuf (nPairs : Exp w) : Build ι w (PairBuf w) := do
   let b ← Mem.alloc (2 * nPairs)
   return ⟨b⟩
 
 namespace PairBuf
 
 /-- Append a pair: two pushes, requiring two words of free capacity. -/
-def push (pb : PairBuf w) (x y : Exp w) : Build w Unit := do
+def push (pb : PairBuf w) (x y : Exp w) : Build ι w Unit := do
   pb.buf.push x
   pb.buf.push y
 
 /-- Number of pairs, in a fresh register. -/
-def size (pb : PairBuf w) : Build w Reg := do
+def size (pb : PairBuf w) : Build ι w Reg := do
   let n ← pb.buf.len
   Build.var ((n : Exp w) / 2)
 
 /-- First component of pair `i`. -/
-def fst (pb : PairBuf w) (i : Exp w) : Build w Reg :=
+def fst (pb : PairBuf w) (i : Exp w) : Build ι w Reg :=
   pb.buf.load (2 * i)
 
 /-- Second component of pair `i`. -/
-def snd (pb : PairBuf w) (i : Exp w) : Build w Reg :=
+def snd (pb : PairBuf w) (i : Exp w) : Build ι w Reg :=
   pb.buf.load (2 * i + 1)
 
 end PairBuf
+
+/-! ## Pinned example: an oracle call
+
+Two inputs hashed by a two-in/two-out port: the answer registers are the next fresh
+names, and the emitted call is well-shaped for the interface by construction. -/
+
+private def hashSpec : OSpec Unit := ⟨fun _ => 2, fun _ => 2⟩
+
+private def hashB : Build Unit 64 (List Reg) := do
+  let a ← Build.input
+  let b ← Build.input
+  Build.query hashSpec () [a, b]
+
+example : Build.build hashB = ([2, 3], .query () [2, 3] [0, 1]) := rfl
+
+example : (Build.build hashB).2.WellArity hashSpec := by decide
 
 end Caliper

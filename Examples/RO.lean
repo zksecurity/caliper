@@ -1,11 +1,11 @@
-import CaliperOracle.Logic
-import Caliper.Probability
+import Caliper.Uniform
 
 /-!
 # The lazily sampled, programmable random oracle
 
-The random oracle of the prototype (design of record `docs/design/oracles.md` §9, step 9 of
-§14): a *stateful randomized* oracle whose hidden state is a partial function table.
+An example of a user-defined oracle: Caliper itself ships no oracles except the tape, and
+this module shows how a user defines one (design of record `docs/design/oracles.md` §9). It
+is a *stateful randomized* oracle whose hidden state is a partial function table.
 
 * **Interface.** `ROIdx` has two ports. `hash : k → 1` maps a `k`-word input to one word.
   `program : k+1 → 1` takes an input and a value and answers a success flag. `roSpec k`
@@ -31,16 +31,14 @@ returned register, nothing else changes, a cached point answers its cached value
 `lazyRO_program_consistent`, the composable form `lazyRO_hash_extends`, and
 `realHash_lossless`/`realHash_consistent`.
 
-The uniform word distribution is defined here as `roUniform` (the same definition as the
-tape instance's `uniformPMF`, kept separate so that this module does not depend on the tape
-module; `ROReuse.roUniform_eq_uniformPMF` identifies them by `rfl`).
+Fresh points are sampled from the uniform word law `uniformPMF` of `Uniform.lean`. The
+table is oracle state: like every implementation's hidden state it is outside the memory
+metric, and a call costs one time unit whether it hits or misses.
 -/
 
 open scoped ENNReal
 
-namespace Caliper.Oracle
-
-open Caliper (Reg BufId Word UnOp BinOp CostModel)
+namespace Caliper
 
 variable {w : ℕ}
 
@@ -66,24 +64,9 @@ def roSpec (k : ℕ) : OSpec ROIdx where
 @[simp] theorem roSpec_dom_program (k : ℕ) : (roSpec k).dom .program = k + 1 := rfl
 @[simp] theorem roSpec_cod (k : ℕ) (o : ROIdx) : (roSpec k).cod o = 1 := rfl
 
-/-- The RO interface has bounded arity, so every admissible table is honest for it
-(`OCost.Admissible.admissibleFor`). -/
+/-- The RO interface has bounded arity. -/
 theorem roSpec_maxArity (k : ℕ) : (roSpec k).MaxArity (k + 2) := by
   intro o; cases o <;> simp
-
-/-! ## Uniform words -/
-
-/-- The uniform distribution on `w`-bit words: `Caliper.uniformWord` as a PMF. -/
-noncomputable def roUniform (w : ℕ) : PMF (Word w) := (Caliper.uniformWord w).toPMF
-
-theorem roUniform_apply (v : Word w) : roUniform w v = ((2 ^ w : ℕ) : ℝ≥0∞)⁻¹ := by
-  rw [roUniform, MeasureTheory.Measure.toPMF_apply, Caliper.uniformWord_singleton]
-
-/-- Every word has positive probability. -/
-@[simp] theorem roUniform_support : (roUniform w).support = Set.univ := by
-  ext v
-  simp only [Set.mem_univ, iff_true, PMF.mem_support_iff, roUniform_apply]
-  exact ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _)
 
 /-! ## Tables -/
 
@@ -126,7 +109,7 @@ noncomputable def lazyRO (k : ℕ) : Impl ROIdx (Table w) w
   | .hash, x, T =>
     match T x with
     | some y => PMF.pure (some ([y], T))
-    | none => (roUniform w).map fun y => some ([y], Function.update T x (some y))
+    | none => (uniformPMF w).map fun y => some ([y], Function.update T x (some y))
   | .program, x, T =>
     match x[k]? with
     | none => PMF.pure none
@@ -226,11 +209,11 @@ theorem lazyRO_lossless (k : ℕ) : (lazyRO (w := w) k).Lossless (roSpec k) := b
 /-- **The hash rule** (weakest-precondition form): one hash call establishes `Q` if `Q`
 holds for every answer `v` consistent with the cache, in the state with `dst := v` and the
 table with `x ↦ v`, where `x` is the input read from `srcs`. -/
-theorem lazyRO_hash {k : ℕ} {C : OCost ROIdx} {P Q : State w → Table w → Prop} {dst : Reg}
+theorem lazyRO_hash {k : ℕ} {C : CostModel} {P Q : State w → Table w → Prop} {dst : Reg}
     {srcs : List Reg} (hk : srcs.length = k)
     (hQ : ∀ s T, P s T → ∀ v : Word w, (∀ u, T (srcs.map s.regs) = some u → v = u) →
       Q (s.setReg dst v) (Function.update T (srcs.map s.regs) (some v))) :
-    ProbTriple (roSpec k) (lazyRO k) C P (.query .hash [dst] srcs) Q (C.query .hash) 0 0 := by
+    ProbTriple (roSpec k) (lazyRO k) C P (.query .hash [dst] srcs) Q 1 0 0 := by
   refine ProbTriple.query_of_lossless (lazyRO_lossless k) hk rfl (List.nodup_singleton dst) ?_
   intro s T hP a T' ha _
   obtain ⟨v, hz, hv⟩ := lazyRO_hash_support ((PMF.mem_support_iff _ _).mpr ha)
@@ -241,13 +224,13 @@ theorem lazyRO_hash {k : ℕ} {C : OCost ROIdx} {P Q : State w → Table w → P
 /-- **Hash consistency.** After one hash call on input `x`, the table maps `x` to the
 returned register value, every other point is unchanged, and if `x` was already defined
 the answer is its cached value. The input is a ghost `x`, so `dst` may be among `srcs`. -/
-theorem lazyRO_consistent {k : ℕ} (C : OCost ROIdx) {dst : Reg} {srcs : List Reg}
+theorem lazyRO_consistent {k : ℕ} (C : CostModel) {dst : Reg} {srcs : List Reg}
     (hk : srcs.length = k) (x : List (Word w)) (T₀ : Table w) :
     ProbTriple (roSpec k) (lazyRO k) C (fun s T => srcs.map s.regs = x ∧ T = T₀)
       (.query .hash [dst] srcs)
       (fun s T => T x = some (s.regs dst) ∧ (∀ y, y ≠ x → T y = T₀ y) ∧
         ∀ u, T₀ x = some u → s.regs dst = u)
-      (C.query .hash) 0 0 :=
+      1 0 0 :=
   lazyRO_hash hk fun s T ⟨hx, hT⟩ v hv => by
     subst hx hT
     exact ⟨by simp, fun y hy => Function.update_of_ne hy _ _,
@@ -257,12 +240,12 @@ theorem lazyRO_consistent {k : ℕ} (C : OCost ROIdx) {dst : Reg} {srcs : List R
 still does afterwards, and it maps the (unclobbered) input to the returned value. With
 `T₀ := Table.empty` the precondition is trivial (`Table.extends_empty`); chaining calls
 with `T₀` the table so far threads the "earlier answers stay fixed" invariant. -/
-theorem lazyRO_hash_extends {k : ℕ} (C : OCost ROIdx) {dst : Reg} {srcs : List Reg}
+theorem lazyRO_hash_extends {k : ℕ} (C : CostModel) {dst : Reg} {srcs : List Reg}
     (hk : srcs.length = k) (hds : dst ∉ srcs) (T₀ : Table w) :
     ProbTriple (roSpec k) (lazyRO k) C (fun _ T => Table.Extends T₀ T)
       (.query .hash [dst] srcs)
       (fun s T => T (srcs.map s.regs) = some (s.regs dst) ∧ Table.Extends T₀ T)
-      (C.query .hash) 0 0 :=
+      1 0 0 :=
   lazyRO_hash hk fun s T hT v hv => by
     have hregs : srcs.map (s.setReg dst v).regs = srcs.map s.regs :=
       List.map_congr_left fun r hr => regs_setReg_ne _ _ fun h => hds (h ▸ hr)
@@ -275,14 +258,14 @@ theorem lazyRO_hash_extends {k : ℕ} (C : OCost ROIdx) {dst : Reg} {srcs : List
 /-- **The program rule** (weakest-precondition form): programming input `srcs` with the
 value in `vr` establishes `Q` if `Q` holds after a successful write (fresh key, flag `1`)
 and after a refused one (defined key, flag `0`, table unchanged). -/
-theorem lazyRO_program {k : ℕ} {C : OCost ROIdx} {P Q : State w → Table w → Prop}
+theorem lazyRO_program {k : ℕ} {C : CostModel} {P Q : State w → Table w → Prop}
     {dst vr : Reg} {srcs : List Reg} (hk : srcs.length = k)
     (hQ : ∀ s T, P s T →
       (T (srcs.map s.regs) = none →
         Q (s.setReg dst 1) (Function.update T (srcs.map s.regs) (some (s.regs vr)))) ∧
       (T (srcs.map s.regs) ≠ none → Q (s.setReg dst 0) T)) :
     ProbTriple (roSpec k) (lazyRO k) C P (.query .program [dst] (srcs ++ [vr])) Q
-      (C.query .program) 0 0 := by
+      1 0 0 := by
   refine ProbTriple.query_of_lossless (lazyRO_lossless k) (by simp [hk]) rfl
     (List.nodup_singleton dst) ?_
   intro s T hP a T' ha _
@@ -310,7 +293,7 @@ theorem lazyRO_program {k : ℕ} {C : OCost ROIdx} {P Q : State w → Table w �
 either succeeds (the key was fresh; flag `1`; the table is the old one with `x ↦ v`) or is
 refused (the key was defined; flag `0`; the table is unchanged). Either way no previously
 defined point changes. -/
-theorem lazyRO_program_consistent {k : ℕ} (C : OCost ROIdx) {dst vr : Reg}
+theorem lazyRO_program_consistent {k : ℕ} (C : CostModel) {dst vr : Reg}
     {srcs : List Reg} (hk : srcs.length = k) (x : List (Word w)) (v : Word w)
     (T₀ : Table w) :
     ProbTriple (roSpec k) (lazyRO k) C
@@ -318,17 +301,17 @@ theorem lazyRO_program_consistent {k : ℕ} (C : OCost ROIdx) {dst vr : Reg}
       (.query .program [dst] (srcs ++ [vr]))
       (fun s T => (T₀ x = none ∧ s.regs dst = 1 ∧ T = Function.update T₀ x (some v)) ∨
         (T₀ x ≠ none ∧ s.regs dst = 0 ∧ T = T₀))
-      (C.query .program) 0 0 :=
+      1 0 0 :=
   lazyRO_program hk fun s T ⟨hx, hv, hT⟩ => by
     subst hx hv hT
     exact ⟨fun h => Or.inl ⟨h, by simp, rfl⟩, fun h => Or.inr ⟨h, by simp, rfl⟩⟩
 
 /-- After programming, the table extends the old one: programming never overwrites. -/
-theorem lazyRO_program_extends {k : ℕ} (C : OCost ROIdx) {dst vr : Reg} {srcs : List Reg}
+theorem lazyRO_program_extends {k : ℕ} (C : CostModel) {dst vr : Reg} {srcs : List Reg}
     (hk : srcs.length = k) (T₀ : Table w) :
     ProbTriple (roSpec k) (lazyRO k) C (fun _ T => Table.Extends T₀ T)
       (.query .program [dst] (srcs ++ [vr])) (fun _ T => Table.Extends T₀ T)
-      (C.query .program) 0 0 :=
+      1 0 0 :=
   lazyRO_program hk fun _ _ hT =>
     ⟨fun h => hT.trans (Table.extends_update_of_none h _), fun _ => hT⟩
 
@@ -345,10 +328,10 @@ theorem realHash_lossless (H : List (Word w) → Word w) (k : ℕ) :
   DImpl.toImpl_lossless fun o _ _ _ => by cases o <;> exact ⟨_, _, rfl, rfl⟩
 
 /-- A real hash call writes `H` of the input. -/
-theorem realHash_consistent {k : ℕ} (C : OCost ROIdx) (H : List (Word w) → Word w)
+theorem realHash_consistent {k : ℕ} (C : CostModel) (H : List (Word w) → Word w)
     {dst : Reg} {srcs : List Reg} (hk : srcs.length = k) (x : List (Word w)) :
     ProbTriple (roSpec k) (realHash H).toImpl C (fun s _ => srcs.map s.regs = x)
-      (.query .hash [dst] srcs) (fun s _ => s.regs dst = H x) (C.query .hash) 0 0 := by
+      (.query .hash [dst] srcs) (fun s _ => s.regs dst = H x) 1 0 0 := by
   refine ProbTriple.query_of_lossless (realHash_lossless H k) hk rfl
     (List.nodup_singleton dst) ?_
   intro s _ hx a st' ha _
@@ -464,7 +447,7 @@ theorem lazyROD_support {k : ℕ} {o : ROIdx} {x : List (Word w)} {L L' : ROLog 
         rw [lazyROD_hash_miss c cs hl, Option.some.injEq, Prod.mk.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl, rfl⟩ := h
         have ht : L.table x = none := hl
-        simp only [lazyRO, ht, PMF.support_map, roUniform_support, Set.image_univ]
+        simp only [lazyRO, ht, PMF.support_map, uniformPMF_support, Set.image_univ]
         exact ⟨c, by rw [ROLog.table_cons]⟩
   | program =>
     simp only [lazyROD] at h
@@ -536,4 +519,4 @@ example : trace (lazyROD (w := 8) 1).toImpl ([], [5, 9])
     [⟨.hash, [3], [5]⟩, ⟨.hash, [3], [5]⟩] ([([3], 5)], [9]) = 1 :=
   (trace_toImpl_eq_one_iff _ _ _ _).mpr (by decide)
 
-end Caliper.Oracle
+end Caliper

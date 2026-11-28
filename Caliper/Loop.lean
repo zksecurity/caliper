@@ -1,11 +1,10 @@
-import CaliperOracle.Logic
-import Caliper.Probability
+import Caliper.ProbTriple
 
 /-!
 # Loops
 
-The loop layer of the oracle prototype (design of record `docs/design/oracles.md` §3, §4.1,
-G5; step 11 of §14).
+The loop layer of Caliper's probabilistic logic (design of record `docs/design/oracles.md`
+§3, §4.1, G5).
 
 * **Unfolding.** A loop is exactly one guard run followed by either a stop or a body run
   and the loop again: `Exec.whileNZ_iff` identifies the runs of `whileNZ g c b` with those
@@ -26,42 +25,40 @@ G5; step 11 of §14).
   the mass still running after `n` iterations is at most `V / n` (`wpWhileN` with cutoff
   `1` versus cutoff `time`), and the truncations' good mass tends to one.
 * **Corollaries.** `ProbTriple.whileNZ_measure`, the surely decreasing variant (port of
-  `Caliper.Triple.whileNZ_measure`), from the one-step rule `ProbTriple.whileNZ_unfold`;
+  `Triple.whileNZ_measure`), from the one-step rule `ProbTriple.whileNZ_unfold`;
   `ProbTriple.whileNZ_geom`, the constant-success-probability rule `K / q`, from the Park
   rule with a constant potential.
 
-The first instance, `Caliper.retryZero` re-proved with the Park rule against the tape
-instance `uniformImpl`, is in `CaliperOracle/Retry.lean`.
+The first instance, `retryZero` proved with the Park rule against the uniform sampler
+`uniformImpl`, is in `Retry.lean`.
 -/
 
 open scoped ENNReal
 
-namespace Caliper.Oracle
+namespace Caliper
 
-open Caliper (Reg BufId Word UnOp BinOp CostModel)
-
-variable {ι σ : Type} {w : ℕ} {S : OSpec ι} {C : OCost ι}
+variable {ι σ : Type} {w : ℕ} {S : OSpec ι} {C : CostModel}
 
 /-! ## Loop outcome arithmetic -/
 
 /-- The outcome of a loop that stops after the guard run `rg`: one branch on top
 (`Exec.while_done`). -/
-def doneOut (C : OCost ι) (rg : Outcome w) : Outcome w :=
+def doneOut (C : CostModel) (rg : Outcome w) : Outcome w :=
   (rg.1, rg.2.1 + C.branch, rg.2.2.1, rg.2.2.2)
 
 /-- The outcome of a loop that runs the guard (`rg`), the body (`rb`) and then the rest of
 the loop (`rl`): `Exec.while_step`'s arithmetic. -/
-def stepOut (C : OCost ι) (rg rb rl : Outcome w) : Outcome w :=
+def stepOut (C : CostModel) (rg rb rl : Outcome w) : Outcome w :=
   (rl.1, rg.2.1 + C.branch + rb.2.1 + rl.2.1, rg.2.2.1 + rb.2.2.1 + rl.2.2.1,
     max rg.2.2.2 (rg.2.2.1 + max rb.2.2.2 (rb.2.2.1 + rl.2.2.2)))
 
-theorem seqOut_done (C : OCost ι) {rg : Outcome w} (h : rg.2.2.1 ≤ rg.2.2.2) :
+theorem seqOut_done (C : CostModel) {rg : Outcome w} (h : rg.2.2.1 ≤ rg.2.2.2) :
     seqOut rg (rg.1, C.branch + 0, (0 : ℤ), (0 : ℤ)) = doneOut C rg := by
   obtain ⟨s, t, d, p⟩ := rg
   simp only [seqOut, doneOut, add_zero] at h ⊢
   rw [max_eq_left h]
 
-theorem seqOut_step (C : OCost ι) (rg rb rl : Outcome w) :
+theorem seqOut_step (C : CostModel) (rg rb rl : Outcome w) :
     seqOut rg ((seqOut rb rl).1, C.branch + (seqOut rb rl).2.1, (seqOut rb rl).2.2) =
       stepOut C rg rb rl := by
   simp only [seqOut, stepOut]
@@ -221,7 +218,8 @@ theorem res_congr_exec {c₁ c₂ : Stmt ι w} {s : State w} {τ : Transcript ι
     res S C c₁ s τ = res S C c₂ s τ := by
   cases h₂ : res S C c₂ s τ with
   | none =>
-    exact res_eq_none_iff'.mpr fun s' t d p he => res_eq_none_iff'.mp h₂ s' t d p ((h _ _ _ _).mp he)
+    exact res_eq_none_iff'.mpr fun s' t d p he =>
+      res_eq_none_iff'.mp h₂ s' t d p ((h _ _ _ _).mp he)
   | some r => exact res_eq_some_iff.mpr ((h _ _ _ _).mpr (res_eq_some_iff.mp h₂))
 
 theorem wpT_congr_res {I : Impl ι σ w} {c₁ c₂ : Stmt ι w} {s : State w} {σ₀ : σ}
@@ -295,7 +293,7 @@ times; a stop pays `f` on the loop's outcome, and exhausting the budget pays the
 iterations). With `h = 0` it is the expectation of the unrolling `Stmt.unroll g c b n`
 (`wp_unroll`); a cutoff `1` counts the mass still running, a cutoff `time` its elapsed
 time. -/
-noncomputable def wpWhileN (S : OSpec ι) (I : Impl ι σ w) (C : OCost ι) (g : Stmt ι w) (c : Reg)
+noncomputable def wpWhileN (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (g : Stmt ι w) (c : Reg)
     (b : Stmt ι w) :
     ℕ → (Outcome w → σ → ℝ≥0∞) → (Outcome w → σ → ℝ≥0∞) → State w → σ → ℝ≥0∞
   | 0, _, h, s, σ₀ => h (s, 0, 0, 0) σ₀
@@ -657,7 +655,7 @@ theorem whileNZ_time {Inv J : State w → σ → Prop} {V Vg Vb G : State w → 
     (whileN_potential hg hb hV n s st hs)
 
 /-- **Almost-sure termination of loops, derived (G5).** Under the hypotheses of the Park
-bound, a finite potential on the invariant, a branch price of at least one, and memory
+bound, a finite potential on the invariant, a branch cost of at least one, and memory
 reused per iteration (`Dg + Db ≤ 0`), the loop terminates almost surely in a state where
 the guard's postcondition holds with a zero verdict, within net `Dg` and peak
 `max Mg (Dg + Mb)`. Termination is not assumed: the mass still running after `n`
@@ -806,11 +804,11 @@ theorem whileNZ_unfold {P J K Q : State w → σ → Prop} {Tg Tb Tl : ℝ≥0�
           exact add_le_add hgt (wp_const_le _)
       _ = _ := by ring
 
-/-- **Surely decreasing loops** (port of `Caliper.Triple.whileNZ_measure`). A measure `k`
+/-- **Surely decreasing loops** (the analogue of `Triple.whileNZ_measure`). A measure `k`
 on the invariant; the guard keeps it; a nonzero verdict is only possible at a positive
 measure, and the body lowers it by one. The loop runs at most `k + 1` guards and `k`
 bodies, and its memory grows by at most `max (Dg + Db) 0` per iteration. No potential and
-no branch-price hypothesis: termination is sure, not just almost sure. -/
+no branch-cost hypothesis: termination is sure, not just almost sure. -/
 theorem whileNZ_measure {Inv J : ℕ → State w → σ → Prop} {Tg Tb : ℝ≥0∞} {Dg Mg Db Mb : ℤ}
     (hg : ∀ k, ProbTriple S I C (Inv k) g (J k) Tg Dg Mg)
     (hpos : ∀ k s st, J k s st → s.regs r ≠ 0 → ∃ k', k = k' + 1)
@@ -913,4 +911,4 @@ theorem whileNZ_geom (hbr : 1 ≤ C.branch) {Inv J : State w → σ → Prop} {q
 
 end ProbTriple
 
-end Caliper.Oracle
+end Caliper
