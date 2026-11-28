@@ -44,7 +44,7 @@ We start with the machine and its resource bounds, then write programs and state
 | [Liveness.lean](../Caliper/Liveness.lean) | Backward liveness analysis (`Stmt.liveBefore`), inferred peak register pressure (`Stmt.regPeak`/`Stmt.regPeak₀`), the live-ins + writes bound, the combined buffers-plus-registers judgment (`SpaceBound`), and `Exec.straight_total_footprint_le` |
 | [W64.lean](../Caliper/W64.lean) | Fixed 64-bit surface: namespace `Caliper64` of reducible `abbrev`s pinning `w := 64`, with the tape world `TapeOp` as the default port type |
 
-The `Examples` library ([Examples.lean](../Examples.lean)) holds runnable examples: fixed-tape replay, distributions, retry, composition, oracle reuse across worlds (`ROReuse`), the interpreter against stateful oracles, linking a sum world (`Linking`) and a rewinding extractor around arbitrary adversary code (`Rewind`). The test-only `CaliperTest` library holds the RV64 lowering, the differential-vector exporter and the axiom audit (`CaliperTest/Axioms.lean`), which fails the build if any theorem depends on an axiom beyond `propext`, `Classical.choice` and `Quot.sound`.
+The `CaliperExamples` library ([CaliperExamples.lean](../CaliperExamples.lean)) holds runnable examples: fixed-tape replay, distributions, retry, composition, oracle reuse across worlds (`ROReuse`), the interpreter against stateful oracles, linking a sum world (`Linking`) and a rewinding extractor around arbitrary adversary code (`Rewind`). The test-only `CaliperTest` library holds the RV64 lowering, the differential-vector exporter and the axiom audit (`CaliperTest/Axioms.lean`), which fails the build if any theorem depends on an axiom beyond `propext`, `Classical.choice` and `Quot.sound`.
 
 ## Scope
 

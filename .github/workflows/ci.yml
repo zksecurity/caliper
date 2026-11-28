@@ -26,7 +26,7 @@ jobs:
         run: lake exe cache get
 
       - name: Build Caliper and examples
-        run: lake build --wfail Caliper Examples
+        run: lake build --wfail Caliper CaliperExamples
 
   unicorn-tests:
     name: Differential RV64 tests (Unicorn)
@@ -49,7 +49,7 @@ jobs:
         run: lake exe cache get
 
       - name: Build Caliper and the test lowering
-        run: lake build --wfail Caliper CaliperTest Examples
+        run: lake build --wfail Caliper CaliperTest CaliperExamples
 
       - name: Export differential vectors
         run: lake env lean --run CaliperTest/Export.lean

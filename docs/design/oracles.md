@@ -7,7 +7,7 @@ Four owner decisions followed it and override it where they disagree:
 
 - **D1. Every call costs exactly 1.** There is no per-port price table: no `OCost`, `OCost.comap`, `HonestFor` or `AdmissibleFor` (graft G3 is dropped), and `CostModel` has no entry for calls.
 - **D2. Oracles are computationally magic.** What an implementation computes and the state it keeps are not accounted; oracle memory is not measured, so there is no `Impl.SizeBounded` and no footprint lemma (graft G13 is dropped).
-- **D3. Adversaries are Caliper code.** Extractors, simulators and reductions are Caliper programs that run adversary code, answer its calls with their own code and rewind it; this is the linking layer of [the linking design](linking.md) (`Caliper/Link.lean`, `Examples/Rewind.lean`).
+- **D3. Adversaries are Caliper code.** Extractors, simulators and reductions are Caliper programs that run adversary code, answer its calls with their own code and rewind it; this is the linking layer of [the linking design](linking.md) (`Caliper/Link.lean`, `CaliperExamples/Rewind.lean`).
 - **D4. One machine.** The oracle machine replaced the tape machine in the main library: `Caliper.Stmt ι w` with `query`, no `rand` instruction, no `tapePos`, no `CostModel.rand` and no tape measure. The prototype library and its adequacy layer (graft G9) are gone.
 
 The current description is the user chapter [Oracles](../07-oracles.md).
@@ -581,7 +581,7 @@ The alternative layout is modules under `Caliper/Oracle/` with one `import` line
 | `TapeMeasure.lean`, `Outcome.lean` | Kept, used only by `uniform_adequacy` (no longer imported by the logic). |
 | `Probability.lean`, `PMF.lean`, `Geometric.lean` | Unchanged. `runTimePMF` gets a `wp` counterpart via Kraft. |
 | `Retry.lean` | `retryZero` is re-proved with the Park rule (shorter), or transported by `of_legacy`. |
-| `Examples/Composition.lean`, `Examples/Retry.lean` | Statements keep their numbers (5, 4, …). |
+| `CaliperExamples/Composition.lean`, `CaliperExamples/Retry.lean` | Statements keep their numbers (5, 4, …). |
 | `docs/` | New `07-oracles.md`. `04-compilation.md` gains the query row and the K_o/M_o oracle table. `05-limitations.md` gains the port-classification and oracle-memory paragraphs. `06-randomness.md` points at the tape instance. |
 | CostModel | `rand` is removed; tape price is `C.query .rand`. |
 
@@ -645,7 +645,7 @@ Build with `lake build CaliperOracle -j 2` (sketches take about 4 GB RSS). Gate 
 | 4 | The functional | `CaliperOracle/WP.lean` | `res`, `ev`, `wpT`/`wp`, `wp_mono`/`add`/`const_mul`, `wp_one_le_one`, `wp_ind_compl_eq_zero`, `wpT_seq`, `wp_ifNZ_*`, `wp_query`, `wp_of_exec_nil`, `wp_withCostModel` | medium, 2 d | **critical** |
 | 5 | Program logic | `CaliperOracle/Logic.lean` | `Triple`, `TripleD`, `ProbTriple`, `conseq`, **`seq`**, `ifNZ`, `query`, `of_triple`, `of_tripleD`; `ProbTripleE` + `seq` + `iff_probTriple` | easy–medium, 1.5 d (+0.5 d for E) | **critical** (d); `ProbTripleE` nice |
 | 6 | Reference interpreter | `CaliperOracle/Interp.lean` | `run` (records transcript), `run_sound`, `run_mono`, `run_complete`; `decide`/`#guard` demos | medium, 2 d | **critical** (`run`, `run_sound`); `run_complete` nice |
-| 7 | Tape instance and adequacy | `CaliperOracle/Tape.lean` | `uniformPMF`, `uniformImpl`, `uniformCursor`, `tapeD`, `trace_uniform`, `uniformCursor` ↔ `uniformImpl` via `abstract`, `ofOld`, `State.ofOld`/`toOld`, **`fixedTape_adequacy`** (both directions), `run_adequacy`, `Triple.of_legacy_tape`, `Stmt.legacy`, **`Triple.of_legacy`**; retryZero fixed-tape replay with the same numbers as `Examples/Retry.lean` | medium, 2–3 d | **critical** (a) |
+| 7 | Tape instance and adequacy | `CaliperOracle/Tape.lean` | `uniformPMF`, `uniformImpl`, `uniformCursor`, `tapeD`, `trace_uniform`, `uniformCursor` ↔ `uniformImpl` via `abstract`, `ofOld`, `State.ofOld`/`toOld`, **`fixedTape_adequacy`** (both directions), `run_adequacy`, `Triple.of_legacy_tape`, `Stmt.legacy`, **`Triple.of_legacy`**; retryZero fixed-tape replay with the same numbers as `CaliperExamples/Retry.lean` | medium, 2–3 d | **critical** (a) |
 | 8 | Lifting | `CaliperOracle/Lift.lean` | `Embed` (lens laws, step law, `spec`), `Frame`, `refl`/`inl`/`inr`/`trans`/`ofEmpty`, `Embed.trace_map`, `wp_embed`, **`ProbTriple.lift`**, `lift_frame`, **`Triple.lift`**, `TripleD.lift`, `frame_inl` as corollary, `ProbTriple.abstract`, `mapO_iff` | medium–hard, 3 d (`trace_map` by induction on τ using `put_put`/`get_put`; `inr`/`trans` lens bookkeeping) | **critical** (c) |
 | 9 | Lazy programmable RO | `CaliperOracle/RO.lean` | `ROIdx`, `roSpec k`, `Table`, `lazyRO`, `realHash`, `lazyRO_lossless`, `lazyRO_consistent`, `lazyRO_program_consistent`, a seeded executable `lazyROD coins : DImpl` with a `decide` demo (a repeated hash consumes one coin) | easy–medium, 1.5 d | **critical** (b) |
 | 10 | Worked R5 example | `CaliperOracle/Examples/ROReuse.lean` | `sample2_spec` (tape world); a legacy `RandomFree` routine from `Caliper.Examples` through `Triple.of_legacy`; `game_spec` over `TapeOp ⊕ ROIdx` (§10) with a post mentioning the RO table; a parametric variant instantiated to `lazyRO` and `realHash`; a tape-only spec reused under `Embed.trans` into `(Tape ⊕ RO) ⊕ Adv` | medium, 1.5 d | **critical** (e) |

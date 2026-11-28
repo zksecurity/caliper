@@ -1,5 +1,5 @@
 import Caliper
-import Examples
+import CaliperExamples
 
 /-!
 # Axiom audit
@@ -11,7 +11,7 @@ Two checks:
 1. `#print axioms` for the headline theorems of every module. The expected answer is a
    subset of `[propext, Classical.choice, Quot.sound]`.
 2. `#audit_axioms`, which scans **every** theorem declared in a `Caliper.*` or
-   `Examples.*` module. It reports how many it checked and lists each one that depends on
+   `CaliperExamples.*` module. It reports how many it checked and lists each one that depends on
    an axiom outside the standard three (`sorryAx` included). It logs an error if any does,
    so the build of this file fails on a regression.
 -/
@@ -20,11 +20,11 @@ namespace Caliper.Test
 
 open Lean Elab Command
 
-/-- Scan every theorem of the `Caliper` and `Examples` libraries for non-standard axioms. -/
+/-- Scan every theorem of the `Caliper` and `CaliperExamples` libraries for non-standard axioms. -/
 elab "#audit_axioms" : command => do
   let env ← getEnv
   let std : List Name := [``propext, ``Classical.choice, ``Quot.sound]
-  let libs : List Name := [`Caliper, `Examples]
+  let libs : List Name := [`Caliper, `CaliperExamples]
   let mut checked : ℕ := 0
   let mut modules : Std.HashSet Name := {}
   let mut bad : Array (Name × Array Name) := #[]
@@ -39,7 +39,7 @@ elab "#audit_axioms" : command => do
     let extra := axs.filter (fun a => !std.contains a)
     unless extra.isEmpty do bad := bad.push (name, extra)
   if bad.isEmpty then
-    logInfo m!"checked {checked} theorems in {modules.size} Caliper/Examples modules: all \
+    logInfo m!"checked {checked} theorems in {modules.size} Caliper/CaliperExamples modules: all \
       depend only on propext, Classical.choice, Quot.sound"
   else
     logError m!"checked {checked} theorems in {modules.size} modules; non-standard axioms \
@@ -192,7 +192,7 @@ open Caliper
 #print axioms ProbTriple.expected_length_le
 #print axioms ProbTriple.expected_queries_le
 
--- Examples/ROReuse
+-- CaliperExamples/ROReuse
 #print axioms CaliperExamples.ROReuse.frame_unwritten
 #print axioms CaliperExamples.ROReuse.ghost
 #print axioms CaliperExamples.ROReuse.sample2_spec
@@ -224,7 +224,7 @@ open Caliper
 #print axioms HandlerTracks.of_dist
 #print axioms Exec.agree_of_answers
 
--- Examples/Rewind
+-- CaliperExamples/Rewind
 #print axioms CaliperExamples.Rewind.logH_implements
 #print axioms CaliperExamples.Rewind.replayH_implements
 #print axioms CaliperExamples.Rewind.forkE_bound
@@ -235,7 +235,7 @@ open Caliper
 #print axioms CaliperExamples.Rewind.toyA_fork_collision
 #print axioms CaliperExamples.Rewind.noForkE_toyA_agree
 
--- Examples/Linking
+-- CaliperExamples/Linking
 #print axioms CaliperExamples.Linking.saltH_implements
 #print axioms CaliperExamples.Linking.mixC_spec
 #print axioms CaliperExamples.Linking.mixC_link_spec

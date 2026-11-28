@@ -5,7 +5,7 @@ import VCVio.CryptoFoundations.SeededFork
 /-!
 # Fork adequacy: Caliper's rewinding experiment and VCVio's seeded fork
 
-Caliper's rewinding extractor `forkE` (`Examples/Rewind.lean`) is Caliper code over the tape
+Caliper's rewinding extractor `forkE` (`CaliperExamples/Rewind.lean`) is Caliper code over the tape
 that runs arbitrary adversary code `A` twice: logged, then replayed with the last answer of the
 fork port and everything after it re-answered freshly. Its law (`forkE_dist`, proved in
 Caliper) is a **two-stage experiment**: `A` against a fresh oracle with an answer log
@@ -31,9 +31,7 @@ and answer one word (`OneWordPorts`; the adversary interface `advSpec 0` of the 
 Instantiated at the example's interface (`advSpec 0`, fork port `hash`), the left-hand side is
 the right-hand side of `CaliperExamples.Rewind.forkE_dist` (with `replayAt .hash` for the
 example's `replayImpl`), so the two theorems together relate the Caliper extractor to VCVio's
-seeded fork. The instantiation is not formalized here: Caliper's `Examples` library and
-VCVio's `Examples` library have the same root name, so a package that requires both cannot
-import `Examples.Rewind` (see the README).
+seeded fork. The instantiation is not formalized here; it waits on `fork_adequacy` itself.
 
 The instances the fork lemmas need are provided for Caliper interfaces: `DecidableEq` of the
 index (`instDecidableEqQ`), `Fintype`/`DecidableEq`/`Inhabited` ranges (`Spec.lean`),

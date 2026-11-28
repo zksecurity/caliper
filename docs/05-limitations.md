@@ -46,7 +46,7 @@ Stated plainly:
 
 Checking the theorems requires trusting the Lean kernel plus the three standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 Everything in this repository is proved without `native_decide` and without `sorry`; the pinned example numbers are `rfl`/`decide`/`#guard_msgs` evaluations.
-The axiom audit [CaliperTest/Axioms.lean](../CaliperTest/Axioms.lean), built by `lake build CaliperTest`, checks every theorem in the `Caliper` and `Examples` libraries and fails the build if any depends on another axiom.
+The axiom audit [CaliperTest/Axioms.lean](../CaliperTest/Axioms.lean), built by `lake build CaliperTest`, checks every theorem in the `Caliper` and `CaliperExamples` libraries and fails the build if any depends on another axiom.
 Downstream projects may additionally rely on `Lean.ofReduceBool` for their own concrete numerals.
 `#print axioms <theorem>` is the audit tool.
 

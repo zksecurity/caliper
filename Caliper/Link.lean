@@ -1349,7 +1349,7 @@ theorem ProbTriple.subst (hI : Implements S I C SJ J h F α Inv K Mh) (hK : 1 �
 by `h`, its `ι` calls go through. A specification against `I.sum J` becomes one against `I`
 alone, with `J`'s state read off the handler's private state through `β`. Over a stateless
 outer world the hypothesis is `Implements.sum_pass` of an implementation of `J` alone
-(worked example: `Examples/Linking.lean`). -/
+(worked example: `CaliperExamples/Linking.lean`). -/
 theorem ProbTriple.link {β : State w → ρ}
     (hI : Implements S I C (S.sum SJ) (I.sum J) (Handler.sum Handler.pass h) F
       (fun s σ₀ => (σ₀, β s)) Inv K Mh) (hK : 1 ≤ K)

@@ -17,7 +17,7 @@ only its own region.
 is stateless: every hash answer is a fresh uniform word, whatever the argument, so a
 repeated query is not answered consistently. This is the answer sequence of the *general
 forking lemma* (the adversary's answers `h₁, …, h_q` are independent and uniform), not a
-lazily sampled random oracle (`Examples/RO.lean`, with argument-consistent answers).
+lazily sampled random oracle (`CaliperExamples/RO.lean`, with argument-consistent answers).
 
 The extractor `forkE nR nB TA A` is a Caliper program over the tape alone. It runs `A`
 with the logging handler `logH` (coins and hash answers drawn from the tape and pushed into

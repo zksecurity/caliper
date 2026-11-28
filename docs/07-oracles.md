@@ -94,7 +94,7 @@ Caliper's cost and memory metatheory holds for every interface: `peak_le_time`, 
 Because `Exec` mentions no implementation, a transcript is a replay certificate.
 The reference interpreter `run S C H fuel c s st` runs against a deterministic implementation `H` and records the transcript; its call arm checks the arity premises exactly like `Exec`.
 `run_sound`, `run_mono` and `run_complete` relate it to `Exec`, and `wpT_of_run_cert` shows that a recorded transcript certifies the run under any implementation that gives it weight one.
-[Examples/Interpreter.lean](../Examples/Interpreter.lean) checks by `decide` that wrong argument or destination counts, a repeated destination, an answer of the wrong length, and an oracle abort all give `none`.
+[CaliperExamples/Interpreter.lean](../Examples/Interpreter.lean) checks by `decide` that wrong argument or destination counts, a repeated destination, an answer of the wrong length, and an oracle abort all give `none`.
 
 ## Implementations
 
@@ -262,7 +262,7 @@ theorem ProbTriple.lift (E : Embed S I S' J) {R : ρ → Prop}
 Changing the implementation of one interface is data refinement: `ProbTriple.abstract` transfers a specification along a state abstraction whose pushforward is the abstract implementation, step by step (a counting sampler versus a stateless one).
 It does not cover an eagerly versus a lazily sampled random oracle.
 
-[Examples/ROReuse.lean](../Examples/ROReuse.lean) puts three pieces, each proved once in its own world, into a game over the tape and the random oracle: `sample2` (two draws and their `xor`, against `uniformImpl`), the library's deterministic `Caliper.Examples.swapCode` (its `Triple`, through `ProbTriple.of_triple`), and the random oracle's `lazyRO_hash_extends`.
+[CaliperExamples/ROReuse.lean](../Examples/ROReuse.lean) puts three pieces, each proved once in its own world, into a game over the tape and the random oracle: `sample2` (two draws and their `xor`, against `uniformImpl`), the library's deterministic `Caliper.Examples.swapCode` (its `Triple`, through `ProbTriple.of_triple`), and the random oracle's `lazyRO_hash_extends`.
 The game is `sample2.mapO Sum.inl ;; mix ;; .query (.inr .hash) [4] [3]` over `tapeSpec.sum (roSpec 1)`, at time `2 + C.bin .xor + 3 * C.mov + 1`, and `game_spec`'s postcondition mentions the RO table.
 The same file proves the game for any implementation of the RO interface meeting a one-call contract (`game_param`, instantiated to the lazy RO and to a real hash), reuse in a three-oracle world, and an executable replay against a fixed tape and the seeded oracle `lazyROD`.
 
@@ -334,11 +334,11 @@ The pieces are:
 
 ### Worked example: linking a sum world
 
-[Examples/Linking.lean](../Examples/Linking.lean) specifies a program `mixC` over `TapeOp ⊕ Unit` once, against `uniformImpl.sum saltIdeal` (a fresh-salt port), implements the salt port by a tape draw (`saltH_implements`), lifts that with `Implements.sum_pass`, and obtains the spec of the tape-only program `mixC.link saltH` from `ProbTriple.link` (`mixC_link_spec`), with nothing about `mixC` re-proved.
+[CaliperExamples/Linking.lean](../Examples/Linking.lean) specifies a program `mixC` over `TapeOp ⊕ Unit` once, against `uniformImpl.sum saltIdeal` (a fresh-salt port), implements the salt port by a tape draw (`saltH_implements`), lifts that with `Implements.sum_pass`, and obtains the spec of the tape-only program `mixC.link saltH` from `ProbTriple.link` (`mixC_link_spec`), with nothing about `mixC` re-proved.
 
 ### Worked example: a rewinding extractor
 
-[Examples/Rewind.lean](../Examples/Rewind.lean) runs **arbitrary adversary code** `A : Stmt AdvIdx w`, known only through its contract and the static discipline, inside the forking extractor `forkE`: a Caliper program over the tape that runs `A` with a logging handler, rewinds (restores `A`'s registers, frees its buffers), and runs `A` again with a replaying handler.
+[CaliperExamples/Rewind.lean](../Examples/Rewind.lean) runs **arbitrary adversary code** `A : Stmt AdvIdx w`, known only through its contract and the static discipline, inside the forking extractor `forkE`: a Caliper program over the tape that runs `A` with a logging handler, rewinds (restores `A`'s registers, frees its buffers), and runs `A` again with a replaying handler.
 The replay returns the logged coins and every logged hash answer except the last; the last hash query and everything after it are answered freshly from the tape.
 
 The contract ([Link.lean](../Caliper/Link.lean)) is worst-case resources over every answer plus almost-sure termination against every lossless oracle:
@@ -377,7 +377,7 @@ Restrictions of the example: the `hash` port is a fresh-answer port (the general
 ## What Is Proved
 
 No module contains `sorry`.
-[CaliperTest/Axioms.lean](../CaliperTest/Axioms.lean), built by `lake build CaliperTest`, prints the axioms of the headline theorems of every module, and its `#audit_axioms` command scans every theorem declared in a `Caliper.*` or `Examples.*` module and fails the build if any depends on an axiom outside `propext`, `Classical.choice` and `Quot.sound` (`sorryAx` included).
+[CaliperTest/Axioms.lean](../CaliperTest/Axioms.lean), built by `lake build CaliperTest`, prints the axioms of the headline theorems of every module, and its `#audit_axioms` command scans every theorem declared in a `Caliper.*` or `CaliperExamples.*` module and fails the build if any depends on an axiom outside `propext`, `Classical.choice` and `Quot.sound` (`sorryAx` included).
 
 Two results of the old tape layer were removed without a counterpart, deliberately; see [Randomness](06-randomness.md#what-the-migration-removed): `ProbTriple.of_forall_triple` (a fixed-tape triple for every tape gives a probabilistic triple) and `ProbTriple.of_countable_cases`.
 The old measure semantics and its adequacy theorems are gone with the measure: the transcript sum is the semantics.
@@ -421,7 +421,7 @@ The old measure semantics and its adequacy theorems are gone with the measure: t
 | [Geometric.lean](../Caliper/Geometric.lean), [Retry.lean](../Caliper/Retry.lean) | `retryZero`: Park-rule spec, exact geometric law, fixed-tape runs |
 | [Count.lean](../Caliper/Count.lean) | Query counts and expected call counts from a time bound |
 | [Link.lean](../Caliper/Link.lean) | Handlers, `subst`/`link`, footprints, `HandlerSafe`, `Implements`, the coupling, `ProbTriple.subst`/`link`, `Impl.record`, `Stmt.AdvContract` |
-| [Examples/ROReuse.lean](../Examples/ROReuse.lean) | Reuse across oracle worlds: `game_spec`, its parametric and three-oracle variants |
-| [Examples/Linking.lean](../Examples/Linking.lean) | `ProbTriple.link` end to end through `Implements.sum_pass` |
-| [Examples/Rewind.lean](../Examples/Rewind.lean) | The forking extractor around arbitrary adversary code: bounds, spec, the law `forkE_dist`, `toyA_fork_collision` |
+| [CaliperExamples/ROReuse.lean](../Examples/ROReuse.lean) | Reuse across oracle worlds: `game_spec`, its parametric and three-oracle variants |
+| [CaliperExamples/Linking.lean](../Examples/Linking.lean) | `ProbTriple.link` end to end through `Implements.sum_pass` |
+| [CaliperExamples/Rewind.lean](../Examples/Rewind.lean) | The forking extractor around arbitrary adversary code: bounds, spec, the law `forkE_dist`, `toyA_fork_collision` |
 | [CaliperTest/Axioms.lean](../CaliperTest/Axioms.lean) | Axiom audit of every theorem |

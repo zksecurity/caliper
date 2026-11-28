@@ -1,6 +1,6 @@
 import Caliper.Uniform
 import Caliper.Lift
-import Examples.RO
+import CaliperExamples.RO
 import Caliper.Examples
 
 /-!

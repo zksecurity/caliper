@@ -162,11 +162,10 @@ VCVio query bound. A user counter oracle next to the random oracle: `world_eq`
 
 ## Notes and risks
 
-- **Library name clash.** VCVio and Caliper both have a library named `Examples`. A package
-  requiring both cannot import Caliper's `Examples.*` (Lake resolves `Examples.Rewind` into
-  VCVio's tree). `Fork.lean` therefore states fork adequacy for the generic two-stage
-  experiment, not for `forkE` itself. Renaming Caliper's library (e.g. `CaliperExamples`, the
-  namespace it already uses) would remove the clash.
+- **Library names.** Caliper's examples library is `CaliperExamples`, not `Examples`, because
+  VCVio also has a library named `Examples`; a package requiring both could not import Caliper's
+  examples under that name. `fork_adequacy` is stated for the generic two-stage experiment; its
+  instantiation at `CaliperExamples.Rewind.forkE` waits on its proof.
 - **Semantic styles.** VCVio is Measure-valued and forbids PMF; Caliper is PMF/`tsum`. The single
   crossing point is `evalDist_eq_toPMF`. `evalDist`/`EvalDistSemantics` come from PolyFun, so a
   change in PolyFun's measure semantics moves only that lemma, provided `evalDist_pure`,

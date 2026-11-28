@@ -36,7 +36,7 @@ It also fixes the gaps in L1's extractor plan (§6.6). §8 lists what was left o
 
 ## Implementation status
 
-Implemented, sorry-free, in `Caliper/Link.lean` (§1–§5) and `Examples/Rewind.lean` (§6), both
+Implemented, sorry-free, in `Caliper/Link.lean` (§1–§5) and `CaliperExamples/Rewind.lean` (§6), both
 covered by the axiom audit (`CaliperTest/Axioms.lean`):
 
 - **Syntax and laws:** `Handler`, `Handler.pass`/`sum`, `Stmt.subst`, `Stmt.link`, `subst_pass`,
@@ -62,7 +62,7 @@ covered by the axiom audit (`CaliperTest/Axioms.lean`):
   `AdvContract.probTriple_record`. See the deviations below.
 - **Replay determinism:** `Exec.next_query_eq`, `Exec.agree_of_answers`, and
   `Exec.lt_length_of_take_eq` (a run cannot stop where a run sharing its prefix continues).
-- **The example** (`Examples/Rewind.lean`): `logH`, `replayH`, `replayImpl`, `logH_implements`,
+- **The example** (`CaliperExamples/Rewind.lean`): `logH`, `replayH`, `replayImpl`, `logH_implements`,
   `replayH_implements`, `setupF`/`midF`/`forkE`, `forkE_bound`, `forkE_spec` (the extractor's
   `ProbTriple`), `forkE_dist` (the exact law of the extractor as the two-run experiment),
   `toyA_fork_collision` (on a toy adversary the two outputs agree with probability exactly
@@ -70,7 +70,7 @@ covered by the axiom audit (`CaliperTest/Axioms.lean`):
   `replay_fork_point`, `forkE_runs`, `forkE_forks` (support facts), and `decide` runs on a
   toy adversary.
 - **Sum worlds:** `Implements.sum_pass` and one instance of `ProbTriple.link`
-  (`Examples/Linking.lean`).
+  (`CaliperExamples/Linking.lean`).
 
 Deviations from the text below:
 
@@ -104,8 +104,8 @@ Deviations from the text below:
   frees them).
 - **No `0 < nR` hypothesis on the bound and the spec.** Only `forkE_runs` and `forkE_forks`,
   which read the first output from register `0`, assume `0 < nR`.
-- **The example's file name.** The example lives in `Examples/Rewind.lean`, not
-  `Examples/Fork.lean`.
+- **The example's file name.** The example lives in `CaliperExamples/Rewind.lean`, not
+  `CaliperExamples/Fork.lean`.
 
 Not done (open, no `sorry` anywhere):
 
@@ -806,7 +806,7 @@ Fix the expected values with `#eval` first.
 | File | Contents | Source |
 |---|---|---|
 | `Caliper/Link.lean` (new; imports `Caliper.Loop`, `Caliper.Count`) | §1–§4: `Handler`, `subst`/`link` and their laws, `CallSite`, `Footprint`, `Avoids` (with a `Decidable` instance), `HandlerSafe`, `Exec.subst_sim`, `Stmt.Bound`, `Bound.subst`, `Exec.net_eq_zero_of_capFree`, `Impl.callExp`, `Implements`, `pass`, `sum_pass`, `Coupled`, `LinkRel`, `Implements.coupled`, `ProbTriple.subst'`/`subst`/`link`, `ansLog`, `Impl.record`, `trace_record`, `wpT_record`, `Exec.next_query_eq`, `Exec.agree_of_answers` | port the L1 sketch (namespace `Caliper`, `unitCalls C ↦ C`, `Mh : ℕ`), `Coupled` from L2, determinism from L2 |
-| `Examples/Fork.lean` (new; imports `Caliper.Link`, `Caliper.Uniform`, `Caliper.Tape`) | §6: ports, `advIdeal`, handlers, `setupF`/`midF`/`forkE`, `logH_implements`, `replayH_implements`, `forkE_bound`, `replayImpl`, `replayStart`, `forkE_dist`, `replay_fork_point`, and the `decide` demo | L1 sketch with the §6.2 and §6.6 fixes |
+| `CaliperExamples/Fork.lean` (new; imports `Caliper.Link`, `Caliper.Uniform`, `Caliper.Tape`) | §6: ports, `advIdeal`, handlers, `setupF`/`midF`/`forkE`, `logH_implements`, `replayH_implements`, `forkE_bound`, `replayImpl`, `replayStart`, `forkE_dist`, `replay_fork_point`, and the `decide` demo | L1 sketch with the §6.2 and §6.6 fixes |
 | Axiom audit (wherever the folded test file lives) | `#print axioms` for `Implements.coupled`, `ProbTriple.subst`, `forkE_bound`, `forkE_dist`, `replay_fork_point`: only `propext`, `Classical.choice`, `Quot.sound` | — |
 
 ### 7.2 Order and estimates (one person)
