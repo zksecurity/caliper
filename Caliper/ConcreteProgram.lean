@@ -16,6 +16,10 @@ also accepts trees that are not encodings (a zero written with a byte, an immedi
 or more), so a tree from elsewhere should be checked by re-encoding. `Stmt.ofDag?` decodes the
 DAG `#check_claim` returns, once per distinct node, keeping the sharing.
 
+`concrete_program p` writes the tree of a program `p` out once, as the named witness
+`p.witness`, with `p.witness_eq : p.tree = p.witness`. A later program that mentions `p` refers to
+`p.witness` rather than writing `p` again (see *Named programs*).
+
 A claim is `ClaimSpec S D`: some program meeting the verifier's specification `S` has a tree
 with digest `D`. `S` fixes one cost model, tape, input type, precondition and postcondition, and
 selects a time bound, a memory bound, or both, so the selected bounds are about the same program
@@ -129,8 +133,10 @@ theorem Stmt.tree_injective : Function.Injective (Stmt.tree (w := w)) := by
   exact (Option.some.inj this).symm
 
 /-- Decode the DAG `#check_claim` returns, bottom-up, once per distinct node. Equal sub-trees
-decode to one shared statement, so the cost is linear in the DAG, not in the expanded tree. -/
-def Stmt.ofDag? (w : ℕ) (g : Witness.Dag) : Option (Stmt w) := Id.run do
+decode to one shared statement, so the cost is linear in the DAG, not in the expanded tree. A
+reference to a named witness decodes to `refs` of its name. -/
+def Stmt.ofDag? (w : ℕ) (g : Witness.Dag) (refs : Lean.Name → Option (Stmt w) := fun _ => none) :
+    Option (Stmt w) := Id.run do
   let mut vals : Array (Option ℕ) := #[]
   let mut stmts : Array (Option (Stmt w)) := #[]
   for n in g.nodes do
@@ -142,6 +148,9 @@ def Stmt.ofDag? (w : ℕ) (g : Witness.Dag) : Option (Stmt w) := Id.run do
       let kids := cs.toList.map fun i => (vals[i]?.join, stmts[i]?.join)
       vals := vals.push none
       stmts := stmts.push (decodeNode w kids)
+    | .ref n =>
+      vals := vals.push none
+      stmts := stmts.push (refs n)
   return stmts.back?.join
 
 /-- Some program with property `R` has a tree with digest `D`. -/
@@ -189,12 +198,155 @@ theorem Spec.Holds.triple {S : Spec w} {c : Stmt w} {T : S.Input → ℕ} {B : S
 /-- Some program meeting `S` has a tree with digest `D`. -/
 def ClaimSpec (S : Spec w) (D : ℕ) : Prop := ClaimProgram S.Holds D
 
-/-- Close `a = b` with `Eq.refl a`, leaving the check to the kernel. The elaborator's `rfl`
-gives up on programs of about a thousand instructions; the kernel does not. -/
-elab "tree_rfl" : tactic => Lean.Elab.Tactic.withMainContext do
-  let g ← Lean.Elab.Tactic.getMainGoal
-  let some (_, a, _) := (← g.getType).eq? | throwError "tree_rfl: the goal is not an equation"
-  g.assign (← Lean.Meta.mkEqRefl a)
-  Lean.Elab.Tactic.replaceMainGoal []
+/-! ## Named programs
+
+`concrete_program p`, for a definition `p : Stmt w`, writes `p`'s tree out once as the named
+witness `p.witness` (registered with Concrete), and proves `p.witness_eq : p.tree = p.witness`
+and `p.witness.concrete : ConcreteTree p.witness D`. A claim about `p` then uses `p.witness` as
+its witness.
+
+A program that mentions an earlier named program `q` (as the constant `q`) refers to
+`q.witness` instead of writing `q` out again: neither the encoder, nor the kernel, nor
+`#check_claim` reads, hashes or evaluates `q` again, so the cost of naming `p` is in `p`'s own
+code. The kernel checks `(G x).tree = F x.tree` for an opaque `x`, where `p` is `G q` and `F` is
+the written-out tree of `p` with a hole for `q`, then substitutes `q.witness_eq`. If `G`
+inspects its argument, that check fails, and `q` must be inlined (not named) in `p`.
+
+Within one program, the encoder works on the evaluated `Stmt` value and visits each object once,
+merging equal subtrees, so a program built with sharing is encoded in time linear in its
+distinct objects. -/
+
+section Named
+
+open Lean Meta Elab
+
+private structure EncState where
+  /-- The witness term of each `Stmt` object visited, by address. -/
+  byAddr : Std.HashMap USize Expr := {}
+  /-- One object per distinct witness term. -/
+  canon : Std.HashMap Expr Expr := {}
+
+private def share (e : Expr) : StateM EncState Expr := do
+  match (← get).canon[e]? with
+  | some e' => return e'
+  | none => modify (fun s => { s with canon := s.canon.insert e e }); return e
+
+private def numE (n : ℕ) : StateM EncState Expr :=
+  share <| mkApp (mkConst ``Concrete.Tree.leaf) (Witness.listExpr Witness.byteTy ((natBytes n).map Witness.byteExpr))
+
+private def nodeE (xs : List Expr) : StateM EncState Expr :=
+  share <| mkApp (mkConst ``Concrete.Tree.node) (Witness.listExpr Witness.treeTy xs)
+
+/-- The witness term of `c.tree`, visiting each object of `c` once. Must agree with `Stmt.tree`;
+the kernel checks that it does. -/
+private partial def encode (c : Stmt w) : StateM EncState Expr := do
+  if let some e := (← get).byAddr[Witness.addr c]? then return e
+  let ns (xs : List ℕ) : StateM EncState (List Expr) := xs.mapM numE
+  let e ← match c with
+    | .skip => do nodeE (← ns [0])
+    | .seq a b => do nodeE ((← numE 1) :: [← encode a, ← encode b])
+    | .imm d v => do nodeE (← ns [2, d, v.toNat])
+    | .rand d => do nodeE (← ns [3, d])
+    | .mov d a => do nodeE (← ns [4, d, a])
+    | .un op d a => do nodeE (← ns [5, op.index, d, a])
+    | .bin op d a b => do nodeE (← ns [6, op.index, d, a, b])
+    | .memResize b n => do nodeE (← ns [7, b, n])
+    | .memResizeI b n => do nodeE (← ns [8, b, n.toNat])
+    | .memLen d b => do nodeE (← ns [9, d, b])
+    | .memLoad d b i => do nodeE (← ns [10, d, b, i])
+    | .memStore b i s => do nodeE (← ns [11, b, i, s])
+    | .ifNZ c t e => do nodeE [← numE 12, ← numE c, ← encode t, ← encode e]
+    | .whileNZ g c b => do nodeE [← numE 13, ← encode g, ← numE c, ← encode b]
+  modify fun s => { s with byAddr := s.byAddr.insert (Witness.addr c) e }
+  return e
+
+private unsafe def evalProgImpl (ty e : Expr) : MetaM (List (Stmt 0) → Stmt 0) :=
+  evalExpr _ ty e
+
+/-- Evaluate a program-valued function with compiled code. The width does not change the
+runtime representation. -/
+@[implemented_by evalProgImpl]
+private opaque evalProg (ty e : Expr) : MetaM (List (Stmt 0) → Stmt 0)
+
+/-- Whether `q` is a named program: `q.witness` is a named witness and `q.witness_eq` exists. -/
+def isNamedProgram (env : Environment) (q : Name) : Bool :=
+  (Witness.namedDigest? env (q ++ `witness)).isSome && env.contains (q ++ `witness_eq)
+
+/-- Name the program `p`: see the section comment. Returns the digest. -/
+def nameProgram (p : Name) : MetaM ℕ := do
+  let .defnInfo info ← getConstInfo p | throwError "`{p}` is not a definition"
+  unless info.levelParams.isEmpty do throwError "`{p}` has universe parameters"
+  let stmtTy ← whnfR info.type
+  let_expr Stmt wE := stmtTy | throwError "`{p}` is not a `Stmt w`"
+  let env ← getEnv
+  let qs := (info.value.getUsedConstants.filter (isNamedProgram env)).toList.eraseDups.toArray
+  let k := qs.size
+  withLocalDeclsDND (qs.map fun _ => (`x, stmtTy)) fun xs => do
+    let body := info.value.replace fun
+      | .const q _ => (qs.idxOf? q).map (xs[·]!)
+      | _ => none
+    let G ← mkLambdaFVars xs body
+    -- `fun l => G l[0] … l[k-1]`, run on fresh objects standing for the named programs.
+    let listTy := mkApp (mkConst ``List [0]) stmtTy
+    let H ← withLocalDeclD `l listTy fun l => do
+      mkLambdaFVars #[l] <| mkAppN G <| (List.range k).toArray.map fun i =>
+        mkApp4 (mkConst ``List.getD [0]) stmtTy l (mkNatLit i) (mkApp (mkConst ``Stmt.skip) wE)
+    let f ← evalProg (← mkArrow listTy stmtTy) H
+    let holes := (List.range k).map fun i => (Stmt.rand (2 ^ 80 + i) : Stmt 0)
+    let c := f holes
+    -- The tree with a hole `bvar` for each named program.
+    let seed := holes.zipIdx.foldl (init := {}) fun m (h, i) =>
+      m.insert (Witness.addr h) (mkBVar (k - 1 - i))
+    let F := (encode c).run' { byAddr := seed }
+    let wits := qs.map fun q => mkConst (q ++ `witness)
+    let W := F.instantiateRev wits
+    let wName := p ++ `witness
+    addDecl <| .defnDecl {
+      name := wName, levelParams := [], type := Witness.treeTy, value := W
+      hints := .regular 0, safety := .safe }
+    -- `∀ x, (G x).tree = F x.tree`, checked by the kernel with `x` opaque.
+    let treeOf (e : Expr) := mkApp2 (mkConst ``Stmt.tree) wE e
+    let lhs := treeOf (mkAppN G xs)
+    let rhs := F.instantiateRev (xs.map treeOf)
+    let hG ← mkLambdaFVars xs (← mkExpectedTypeHint (← mkEqRefl lhs) (← mkEq lhs rhs))
+    -- Substitute `q.witness_eq` for each hole.
+    let P ← withLocalDeclsDND (qs.map fun _ => (`y, Witness.treeTy)) fun ys =>
+      mkLambdaFVars ys (F.instantiateRev ys)
+    let mut h2 ← mkEqRefl P
+    for q in qs do
+      h2 ← mkCongr h2 (mkConst (q ++ `witness_eq))
+    let qsE := qs.map mkConst
+    let h1 := mkAppN hG qsE
+    let mid := F.instantiateRev (qsE.map treeOf)
+    let proof := mkApp6 (mkConst ``Eq.trans [1]) Witness.treeTy (treeOf (mkAppN G qsE)) mid W h1 h2
+    -- Checked now, not in the background, so that a failure stops the registration.
+    try withOptions (Elab.async.set · false) <| addDecl <| .thmDecl {
+        name := p ++ `witness_eq, levelParams := []
+        type := ← mkEq (treeOf (mkConst p)) (mkConst wName), value := proof }
+    catch _ => throwError "the kernel could not check the tree of `{p}`. A program it mentions \
+      by name ({qs.toList}) may be inspected rather than placed in `{p}`; inline that program."
+    Witness.register wName
+
+/-- `concrete_program p` names the program `p`. -/
+elab "concrete_program " id:ident : command => Command.liftTermElabM do
+  let p ← realizeGlobalConstNoOverloadWithInfo id
+  let d ← nameProgram p
+  logInfo m!"`{p}` is written out as `{p ++ `witness}`, digest {d}"
+
+/-- Decode a DAG, decoding each named witness it refers to once (memoized across calls). -/
+partial def Stmt.ofDagNamed? (w : ℕ) (g : Witness.Dag) :
+    StateT (NameMap (Option (Stmt w))) MetaM (Option (Stmt w)) := do
+  for x in g.nodes do
+    if let .ref n := x then
+      unless (← get).contains n do
+        let info ← getConstInfo n
+        let .ok h := Witness.readDag info.value! (Witness.namedDigest? (← getEnv))
+          | throwError "`{n}` is not a witness term"
+        let c ← Stmt.ofDagNamed? w h
+        modify (·.insert n c)
+  let m ← get
+  return Stmt.ofDag? w g fun n => (m.find? n).join
+
+end Named
 
 end Caliper

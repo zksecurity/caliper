@@ -11,6 +11,10 @@ with `W` written out: a *witness term*, built only from
 * `List.nil.{0}` and `List.cons.{0}` at the types `Concrete.Tree` and `Concrete.Byte`,
 * bytes `BitVec.ofNat 8 n` with `8` and `n < 256` raw literals,
 
+* a *named witness*: a constant registered with `concrete_witness`, whose value is itself a
+  witness term. Its digest was computed and proved once, at registration, and is not computed
+  again.
+
 or, for a number, a numeral. Identical subterms may be the same object, so a tree with
 exponentially many leaves can be a small term. `extract` reads the term back as a `Dag`,
 visiting each tree object once, so in time polynomial in the number of distinct objects; `witness%` builds such a term from a tree computed by
@@ -83,12 +87,33 @@ exponentially long, so only small terms are printed. -/
 def shown (e : Expr) : MessageData :=
   if fitsIn 1000 e then indentExpr e else m!" (too large to print)"
 
+/-! ## Named witnesses -/
+
+/-- The registered named witnesses and their digests. -/
+initialize witnessExt : SimplePersistentEnvExtension (Name × Nat) (NameMap Nat) ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := fun m (n, d) => m.insert n d
+    addImportedFn := fun as => as.foldl (fun m a => a.foldl (fun m (n, d) => m.insert n d) m) {} }
+
+/-- The theorem `ConcreteTree n D` proved when `n` is registered. -/
+def concreteThm (n : Name) : Name := n ++ `concrete
+
+/-- The digest of the named witness `n`: registered, with its theorem `ConcreteTree n D` in the
+environment. -/
+def namedDigest? (env : Environment) (n : Name) : Option Nat := do
+  let d ← (witnessExt.getState env).find? n
+  let info ← env.find? (concreteThm n)
+  guard (info.type == mkApp2 (mkConst ``ConcreteTree) (mkConst n) (mkNatLit d))
+  return d
+
 /-! ## Directed acyclic graphs -/
 
-/-- A node of a `Dag`; children are indices of earlier nodes. -/
+/-- A node of a `Dag`; children are indices of earlier nodes. A reference stands for the tree
+of a named witness, which is read from its own definition. -/
 inductive Node where
   | leaf (bytes : List Byte)
   | node (children : Array Nat)
+  | ref (name : Name)
   deriving Inhabited, BEq, Hashable
 
 /-- A tree with each distinct subtree stored once. The root is the last node. -/
@@ -101,12 +126,12 @@ def Dag.root (g : Dag) : Nat := g.nodes.size - 1
 
 def Dag.digest (g : Dag) : Nat := g.digests[g.root]!
 
-/-- The number of leaves of the expanded tree. -/
+/-- The number of leaves of the expanded tree, counting a reference as one. -/
 def Dag.leaves (g : Dag) : Nat := Id.run do
   let mut n : Array Nat := #[]
   for x in g.nodes do
     n := n.push <| match x with
-      | .leaf _ => 1
+      | .leaf _ | .ref _ => 1
       | .node cs => cs.foldl (fun s i => s + n[i]!) 0
   return n[g.root]!
 
@@ -126,15 +151,18 @@ private partial def readList (ty : Expr) (e : Expr) : Except String (List Expr) 
     if t == ty then (x :: ·) <$> readList ty xs else throw "a list has the wrong type"
   | _ => throw "not a list"
 
-private partial def readTree (e : Expr) : StateT ReadState (Except String) Nat := do
+private partial def readTree (refs : Name → Option Nat) (e : Expr) :
+    StateT ReadState (Except String) Nat := do
   if let some i := (← get).byAddr[addr e]? then return i
   let x ← match e.consumeMData with
+    | .const n [] =>
+      if (refs n).isSome then pure (Node.ref n) else throw s!"`{n}` is not a named witness"
     | .app (.const ``Concrete.Tree.leaf []) bs =>
       let xs ← readList byteTy bs
       let some bytes := xs.mapM byte? | throw "a byte is not `BitVec.ofNat 8 n`"
       pure (Node.leaf bytes)
     | .app (.const ``Concrete.Tree.node []) cs =>
-      pure (Node.node (← (← readList treeTy cs).mapM readTree).toArray)
+      pure (Node.node (← (← readList treeTy cs).mapM (readTree refs)).toArray)
     | _ => throw "not a witness term"
   let s ← get
   let i ← match s.byNode[x]? with
@@ -143,6 +171,7 @@ private partial def readTree (e : Expr) : StateT ReadState (Except String) Nat :
       let d := match x with
         | .leaf bs => (Tree.leaf bs).digest
         | .node cs => nodeDigest (cs.toList.map (s.dag.digests[·]!))
+        | .ref n => (refs n).getD 0
       let i := s.dag.nodes.size
       set { s with byNode := s.byNode.insert x i,
                    dag := { nodes := s.dag.nodes.push x, digests := s.dag.digests.push d } }
@@ -150,9 +179,10 @@ private partial def readTree (e : Expr) : StateT ReadState (Except String) Nat :
   modify fun s => { s with byAddr := s.byAddr.insert (addr e) i }
   return i
 
-/-- Read a witness term as a `Dag`, merging equal subtrees and computing every digest. -/
-def readDag (e : Expr) : Except String Dag :=
-  (·.2.dag) <$> (readTree e).run {}
+/-- Read a witness term as a `Dag`, merging equal subtrees and computing every digest. A named
+witness `n` with `refs n = some d` is read as a reference with digest `d`. -/
+def readDag (e : Expr) (refs : Name → Option Nat := fun _ => none) : Except String Dag :=
+  (·.2.dag) <$> (readTree refs e).run {}
 
 /-! ## Building witness terms -/
 
@@ -176,6 +206,7 @@ private partial def build (t : Tree) : StateM BuildState Nat := do
             mkApp (mkConst ``Concrete.Tree.leaf) (listExpr byteTy (bs.map byteExpr)))
         | .node cs => (nodeDigest (cs.toList.map (s.terms[·]!.1)),
             mkApp (mkConst ``Concrete.Tree.node) (listExpr treeTy (cs.toList.map (s.terms[·]!.2))))
+        | .ref n => (0, mkConst n) -- not built from a `Tree`
       set { s with byNode := s.byNode.insert x s.terms.size, terms := s.terms.push r }
       pure s.terms.size
   modify fun s => { s with byAddr := s.byAddr.insert (addr t) i }
@@ -205,6 +236,9 @@ elab "witness% " t:term : term => do
 private partial def prove (e : Expr) : StateT (Std.HashMap USize (Nat × Expr)) MetaM (Nat × Expr) := do
   if let some r := (← get)[addr e]? then return r
   let r ← match e.consumeMData with
+    | .const n [] => do
+      let some d := namedDigest? (← getEnv) n | throwError "`{n}` is not a named witness"
+      pure (d, mkConst (concreteThm n))
     | .app (.const ``Concrete.Tree.leaf []) bs => do
       let some xs := list? byteTy bs | throwError "a leaf is not a list of bytes"
       let some bytes := xs.mapM byte? | throwError "a byte is not `BitVec.ofNat 8 n`"
@@ -240,5 +274,32 @@ elab "concrete_tree" : tactic => liftMetaFinishingTactic fun g => do
   let (d, p) ← (prove w).run' {}
   unless ← isDefEq D (mkNatLit d) do throwError "the digest of the witness is {d}"
   g.assign p
+
+/-! ## Registering named witnesses -/
+
+/-- Register the definition `n : Tree`, whose value must be a witness term: read it, prove
+`ConcreteTree n D` as `n.concrete`, and record the digest. Named witnesses in the value are not
+read again, so the cost is in the distinct objects of the value alone. -/
+def register (n : Name) : MetaM Nat := do
+  let .defnInfo info ← getConstInfo n | throwError "`{n}` is not a definition"
+  unless info.type == treeTy && info.levelParams.isEmpty do throwError "`{n}` is not a `Tree`"
+  let env ← getEnv
+  let g ← match readDag info.value (namedDigest? env) with
+    | .ok g => pure g
+    | .error msg => throwError "`{n}` is not a witness term: {msg}"
+  let (d, p) ← (prove info.value).run' {}
+  unless d == g.digest do throwError "`{n}`: digests disagree"
+  -- Checked now, not in the background, so that a failure stops the registration.
+  withOptions (Elab.async.set · false) <| addDecl <| .thmDecl {
+    name := concreteThm n, levelParams := []
+    type := mkApp2 (mkConst ``ConcreteTree) (mkConst n) (mkNatLit d), value := p }
+  modifyEnv (witnessExt.addEntry · (n, d))
+  return d
+
+/-- `concrete_witness n` registers the definition `n : Tree` as a named witness. -/
+elab "concrete_witness " id:ident : command => Command.liftTermElabM do
+  let n ← realizeGlobalConstNoOverloadWithInfo id
+  let d ← register n
+  logInfo m!"`{n}` is a named witness with digest {d}"
 
 end Concrete.Witness

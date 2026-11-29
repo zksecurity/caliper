@@ -97,14 +97,14 @@ def shape (ty d : Expr) : MetaM Shape := do
 
 /-- The witness of a proof of an existential: `Exists.intro α p W h` with `W` a numeral or a
 witness term. -/
-def extract (value : Expr) : Except String Extracted :=
+def extract (refs : Name → Option Nat) (value : Expr) : Except String Extracted :=
   match value.consumeMData with
   | .app (.app (.app (.app (.const ``Exists.intro [.succ .zero]) α) _) w) _ =>
     if α == mkConst ``Nat then
       match numeral? w with
       | some n => .ok (.nat n)
       | none => .error "the witness is not a numeral"
-    else if α == Witness.treeTy then .tree <$> Witness.readDag w
+    else if α == Witness.treeTy then .tree <$> Witness.readDag w refs
     else .error "the witness is neither a number nor a tree"
   | _ => .error "the proof is not `Exists.intro` with the witness written out"
 
@@ -128,7 +128,7 @@ def check (decl : Name) (claim : Expr) : MetaM (Nat × Extracted) := do
   unless d < 2 ^ 256 do throwError "the digest {d} is not below 2 ^ 256"
   let sh ← shape info.type dE
   if sh matches .stated then return (d, .stated)
-  let w ← match extract thm.value with
+  let w ← match extract (Witness.namedDigest? (← getEnv)) thm.value with
     | .ok w => pure w
     | .error msg => throwError "`{decl}`: {msg}"
   -- The kernel has checked this; recomputing it guards the reading of the witness.
