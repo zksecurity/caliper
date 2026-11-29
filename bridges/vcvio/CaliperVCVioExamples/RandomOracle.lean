@@ -55,11 +55,13 @@ theorem roImpl_apply (a b : Word w) (cache : (CompSpec w).QueryCache) :
       PMF.bind_pure_comp, PMF.map_comp]
     rfl
 
-/-- **What one call can return.** A nonzero-weight answer is one word `u`, the new cache maps
-the queried pair to `u`, and a cached pair can only be answered by its cached value. -/
+/-- **What one call can return.** A nonzero-weight answer is one word `u`, the new table maps
+the queried pair to `u`, and every entry already in the table is kept. (So a cached pair is
+answered by its cached value: both lookups agree.) -/
 theorem roImpl_support {a b : Word w} {cache cache' : (CompSpec w).QueryCache}
     {ans : List (Word w)} (h : roImpl () [a, b] cache (some (ans, cache')) ≠ 0) :
-    ∃ u, ans = [u] ∧ cache' (a, b) = some u ∧ ∀ v, cache (a, b) = some v → u = v := by
+    ∃ u, ans = [u] ∧ cache' (a, b) = some u ∧
+      ∀ t v, cache t = some v → cache' t = some v := by
   rw [roImpl_apply] at h
   cases hc : cache (a, b) with
   | some v =>
@@ -67,21 +69,24 @@ theorem roImpl_support {a b : Word w} {cache cache' : (CompSpec w).QueryCache}
     simp only [ne_eq, PMF.pure_apply, ite_eq_right_iff, Option.some.injEq, Prod.mk.injEq,
       Classical.not_imp] at h
     obtain ⟨⟨rfl, rfl⟩, -⟩ := h
-    exact ⟨v, rfl, hc, fun _ h' => Option.some.inj h'⟩
+    exact ⟨v, rfl, hc, fun _ _ ht => ht⟩
   | none =>
     rw [hc] at h
     obtain ⟨u, -, hu⟩ := (PMF.mem_support_map_iff _ _ _).mp ((PMF.mem_support_iff _ _).mpr h)
     simp only [Option.some.injEq, Prod.mk.injEq] at hu
     obtain ⟨rfl, rfl⟩ := hu
-    exact ⟨u, rfl, QueryCache.cacheQuery_self _ _ _, fun _ h' => by cases h'⟩
+    refine ⟨u, rfl, QueryCache.cacheQuery_self _ _ _, fun t v ht => ?_⟩
+    by_cases hta : t = (a, b)
+    · subst hta; rw [hc] at ht; cases ht
+    · rw [QueryCache.cacheQuery_of_ne _ _ hta]; exact ht
 
 /-! ## The Caliper side: a program logic for the random oracle -/
 
 /-- **The random oracle's query rule**, at any call site `d ← H(x, y)`: the answer `u` is what
-the new cache records for the pair, and it agrees with any value already cached. -/
+the new table records for the pair, and every entry already in the table is kept. -/
 theorem ro_query (C : CostModel) {d x y : Reg} {P Q : State w → (CompSpec w).QueryCache → Prop}
     (hQ : ∀ s cache, P s cache → ∀ u cache', cache' (s.regs x, s.regs y) = some u →
-      (∀ v, cache (s.regs x, s.regs y) = some v → u = v) → Q (s.setReg d u) cache') :
+      (∀ t v, cache t = some v → cache' t = some v) → Q (s.setReg d u) cache') :
     ProbTriple (onePort 2 1) roImpl C P (.query () [d] [x, y]) Q 1 0 0 :=
   ProbTriple.query_of_lossless roImpl_lossless rfl rfl (List.nodup_singleton d)
     fun s st hP a st' ha _ => by
@@ -99,7 +104,9 @@ theorem prog_consistent (C : CostModel) :
   have h₂ := ro_query (w := w) C (d := 4) (x := 1) (y := 2)
     (P := fun s cache => cache (s.regs 1, s.regs 2) = some (s.regs 3))
     (Q := fun s _ => s.regs 3 = s.regs 4)
-    fun s _ hP u _ _ hv => by simpa using (hv _ hP).symm
+    fun s _ hP u _ hu hmono => by
+      have := Option.some.inj ((hmono _ _ hP).symm.trans hu)
+      simpa using this
   refine (h₁.seq h₂).conseq (fun _ _ h => h) (fun _ _ h => h) ?_ (by simp) (by simp)
   norm_num
 

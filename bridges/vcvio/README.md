@@ -57,7 +57,7 @@ against VCVio's random oracle) and the axiom audit.
 | `Fork` | instances for the fork lemmas, `seededForkRaw`, `wp_seededFork_le_seededForkRaw`, `ForkAdequacy` (a named proposition, not proved) |
 | `Example` | the worked example |
 | `CaliperVCVioExamples/RandomOracle` | A Caliper program against VCVio's `randomOracle`: the one-call law `roImpl_apply`, the query rule `ro_query`, `prog_consistent` (same pair twice, equal answers a.s.), `collide_prob` (distinct fresh pairs collide with probability exactly `2^-w`), their VCVio forms `prog_consistent_pr`/`collide_prob_pr`, reuse next to a second oracle (`prog_consistent_game`), and runs |
-| `CaliperVCVioExamples/Collision` | Collision resistance from time alone, for any Caliper program against the random oracle: `clock_coll_le` (runs within time `B` collide with probability at most `B(B-1)/2^(w+1)`), worst-case (`coll_le_of_time`) and expected-time (`coll_le_of_probTriple`, Markov) forms, and the collision-finding game (`game_le_of_time`, `game_le_of_probTriple`). No query bound is assumed |
+| `CaliperVCVioExamples/Collision` | Collision resistance from time alone, for any Caliper program against the random oracle: `clock_coll_le` (finishing within time `B` with a collision in the table has probability at most `B(B-1)/2^(w+1)`, a joint event), worst-case (`coll_le_of_time`) and expected-time (`coll_le_of_probTriple`, Markov) forms, and the collision-finding game (`game_le_of_time`, `game_le_of_probTriple`). No query bound is assumed |
 | `CaliperVCVioTest/Axioms` | `#print axioms` of the headline theorems, and a scan of every bridge theorem |
 
 ## What is proved

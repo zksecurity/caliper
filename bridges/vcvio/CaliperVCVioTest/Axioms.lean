@@ -12,7 +12,7 @@ Built by `lake build` (the `CaliperVCVioTest` library is a default target); alon
 1. `#print axioms` for the headline theorems of every module. The expected answer is a subset
    of `[propext, Classical.choice, Quot.sound]`.
 2. `#audit_bridge_axioms` scans **every** theorem and definition declared in a
-   `CaliperVCVio.*` module. It reports how many it checked and logs an error (failing the
+   `CaliperVCVio.*` or `CaliperVCVioExamples.*` module (the bridge and its examples). It reports how many it checked and logs an error (failing the
    build) if any of them depends on an axiom outside the standard three. There are no
    exceptions: the one unproved statement, `ForkAdequacy`, is a `Prop`, not a theorem.
 -/

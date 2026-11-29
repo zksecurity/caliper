@@ -199,6 +199,10 @@ at `fp`) has exactly the `𝒟`-expectation of VCVio's unfiltered seeded fork of
 denotation, with budget `TA` per index on all ports `js`, forking index `fp` at the last `fp`
 query of the first run.
 
+The result space is discrete (`DiscreteMeasurableSpace`): on a coarser σ-algebra the lower
+integral of `forkObs f` can collapse to `0` (with the indiscrete one, every measurable minorant
+is constant and `forkObs f (none, none) = 0`), and the equality would fail even for `skip`.
+
 It is a `Prop`, not a theorem, so that nothing importing the bridge can use it unproved: a
 result that needs it takes `ForkAdequacy …` as a hypothesis, and the hypothesis shows in its
 statement.
@@ -239,7 +243,8 @@ so it runs at `advSpec 1` and is outside this statement. -/
 def ForkAdequacy [DecidableEq ι] (S : OSpec ι) (hS : OneWordPorts S) (C : CostModel)
     (A : Stmt ι w) (s : State w) (TA : ℕ) (fp : ι) (js : List ι)
     (f : Outcome w → Outcome w → ℝ≥0∞)
-    [MeasurableSpace (Option (Res ι w) × Option (Res ι w))] : Prop :=
+    [MeasurableSpace (Option (Res ι w) × Option (Res ι w))]
+    [DiscreteMeasurableSpace (Option (Res ι w) × Option (Res ι w))] : Prop :=
   ∀ {n : ℕ}, A.depth + TA + 1 ≤ n →
     wp S (freshImpl.record (fun _ => TA)) C A s ((), fun _ => []) (fun r₁ L =>
         wp S (replayAt fp) C A s (ReplayLog.ofLog L.2) (fun r₂ _ => f r₁ r₂)) =
