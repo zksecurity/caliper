@@ -77,8 +77,9 @@ Mnemonic → (format, opcode, f3, f7):
     for, and nothing when shrinking), then stores `n` as the length. Words below
     `min(len, n)` stay where they are and the new ones read 0, exactly as
     `State.resizeBuf`; a resize to 0 is a single store of 0. An immediate length
-    above the declared region is rejected at lowering time; a register length above
-    it is outside the test lowering's contract (the harness declares every buffer's
+    above the declared region, and a layout whose addresses do not fit in 64 bits,
+    are rejected at lowering time; a register length above the region is
+    outside the test lowering's contract (the harness declares every buffer's
     maximum), and shrinking does not reclaim arena space, each buffer's region being
     dedicated.
 * Programs end with `EBREAK`; the harness runs until it is reached.
@@ -345,10 +346,15 @@ partial def lowerStmt (ctx : Ctx) : Stmt 64 → Except String (Array UInt32)
 /-- Lower a whole program: the statement, then `EBREAK` as the stop marker
 the harness runs to. -/
 def lowerProgram (ctx : Ctx) (c : Stmt 64) : Except String (Array UInt32) := do
+  if 2 ^ 64 < ctx.arenaEnd then
+    .error s!"the arena ends at {ctx.arenaEnd}, past the 64-bit address space"
   let w ← lowerStmt ctx c
   .ok (w.push ebreak)
 
 -- Random instructions require an explicit tape backend.
 #guard lowerProgram (layout []) (.rand 0) == .error "rand requires a tape-input backend"
+
+-- A layout whose byte addresses do not fit in 64 bits is rejected.
+#guard (lowerProgram (layout [(0, 2 ^ 61)]) .skip).toOption.isNone
 
 end CaliperTest.RV64
