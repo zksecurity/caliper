@@ -143,6 +143,13 @@ open Caliper CaliperVCVio
 #print axioms CaliperVCVioExamples.RandomOracle.prog_consistent_pr
 #print axioms CaliperVCVioExamples.RandomOracle.collide_prob_pr
 #print axioms CaliperVCVioExamples.RandomOracle.prog_consistent_game_vcvio
+-- Examples/Collision
+#print axioms CaliperVCVioExamples.Collision.pColl_le_sum
+#print axioms CaliperVCVioExamples.Collision.clock_coll_le
+#print axioms CaliperVCVioExamples.Collision.coll_le_of_time
+#print axioms CaliperVCVioExamples.Collision.coll_le_of_probTriple
+#print axioms CaliperVCVioExamples.Collision.game_le_of_time
+#print axioms CaliperVCVioExamples.Collision.game_le_of_probTriple
 
 -- Every theorem of the bridge
 #audit_bridge_axioms
