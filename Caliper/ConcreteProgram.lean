@@ -1,4 +1,4 @@
-import Caliper.Core
+import Caliper.Triple
 import Concrete.Check
 
 /-!
@@ -7,16 +7,22 @@ import Concrete.Check
 `Stmt.tree` writes a program as a Concrete `Tree`: a node per statement, whose first child is a
 leaf holding the constructor's tag and whose other children are its operands, in order. Numbers
 (registers, buffers, immediates, word values, operator indices) are leaves holding their
-shortest little-endian bytes (`Tree.ofNat`).
+shortest little-endian bytes (`Tree.ofNat`). The word width is not in the tree; the claim's
+type fixes it.
 
-`Stmt.ofTree?` reads a tree back, and `Stmt.ofTree?_tree` says it inverts `Stmt.tree`, so the
-encoding is injective (`Stmt.tree_injective`).
+`Stmt.ofTree?` reads a tree back, and `Stmt.ofTree?_tree` says it is a left inverse of
+`Stmt.tree`, so the encoding is injective (`Stmt.tree_injective`). It is not a validator: it
+also accepts trees that are not encodings (a zero written with a byte, an immediate of `w` bits
+or more), so a tree from elsewhere should be checked by re-encoding. `Stmt.ofDag?` decodes the
+DAG `#check_claim` returns, once per distinct node, keeping the sharing.
 
-`ClaimProgram R D` says some program with property `R` has a tree with digest `D`. It is a
-`ClaimTree`, so Concrete's `#check_claim` checks it and reads the tree back from the proof.
-`R` is any statement about the program, typically a conjunction of its runtime and memory
-bounds. Because the bounds and the committed tree sit under one binder, they are about the same
-program, and `ClaimProgram.extract` recovers it from the tree `#check_claim` returns.
+A claim is `ClaimSpec S D`: some program meeting the verifier's specification `S` has a tree
+with digest `D`. `S` fixes one cost model, tape, input type, precondition and postcondition, and
+selects a time bound, a memory bound, or both, so the selected bounds are about the same program
+and the same executions (`Spec.Holds.triple`). The claim is a Concrete `ClaimTree`, so
+`#check_claim` checks it and reads the tree back. That readback rests on Concrete's reader, as
+stated in `Concrete/Check.lean`; this file proves the step from the tree to the program
+(`ClaimProgram.extract`).
 -/
 
 namespace Caliper
@@ -76,44 +82,45 @@ def Stmt.tree : Stmt w → Tree
   | .ifNZ c t e => .node [num 12, num c, t.tree, e.tree]
   | .whileNZ g c b => .node [num 13, g.tree, num c, b.tree]
 
+/-- Decode one node from its children, each given as the number it holds (if a leaf) and the
+statement it decodes to (if any). Shared by the tree and the DAG decoders. -/
+def decodeNode (w : ℕ) : List (Option ℕ × Option (Stmt w)) → Option (Stmt w)
+  | [(some 0, _)] => some .skip
+  | [(some 3, _), (x, _)] => do pure (.rand (← x))
+  | [(some t, _), (x, a), (y, b)] => do
+    match t with
+    | 1 => pure (.seq (← a) (← b))
+    | 2 => pure (.imm (← x) (BitVec.ofNat w (← y)))
+    | 4 => pure (.mov (← x) (← y))
+    | 7 => pure (.memResize (← x) (← y))
+    | 8 => pure (.memResizeI (← x) (BitVec.ofNat w (← y)))
+    | 9 => pure (.memLen (← x) (← y))
+    | _ => none
+  | [(some t, _), (x, a), (y, b), (z, c)] => do
+    match t with
+    | 5 => pure (.un (← UnOp.ofIndex? (← x)) (← y) (← z))
+    | 10 => pure (.memLoad (← x) (← y) (← z))
+    | 11 => pure (.memStore (← x) (← y) (← z))
+    | 12 => pure (.ifNZ (← x) (← b) (← c))
+    | 13 => pure (.whileNZ (← a) (← y) (← c))
+    | _ => none
+  | [(some 6, _), (o, _), (x, _), (y, _), (z, _)] => do
+    pure (.bin (← BinOp.ofIndex? (← o)) (← x) (← y) (← z))
+  | _ => none
+
 /-- Read a tree back as a program at word width `w`. -/
 def Stmt.ofTree? (w : ℕ) : Tree → Option (Stmt w)
-  | .node [t] => do
-    let 0 ← val? t | none
-    pure .skip
-  | .node [t, x, y] => do
-    match ← val? t with
-    | 1 => pure (.seq (← Stmt.ofTree? w x) (← Stmt.ofTree? w y))
-    | 2 => pure (.imm (← val? x) (BitVec.ofNat w (← val? y)))
-    | 4 => pure (.mov (← val? x) (← val? y))
-    | 7 => pure (.memResize (← val? x) (← val? y))
-    | 8 => pure (.memResizeI (← val? x) (BitVec.ofNat w (← val? y)))
-    | 9 => pure (.memLen (← val? x) (← val? y))
-    | _ => none
-  | .node [t, x] => do
-    let 3 ← val? t | none
-    pure (.rand (← val? x))
-  | .node [t, x, y, z] => do
-    match ← val? t with
-    | 5 => pure (.un (← UnOp.ofIndex? (← val? x)) (← val? y) (← val? z))
-    | 10 => pure (.memLoad (← val? x) (← val? y) (← val? z))
-    | 11 => pure (.memStore (← val? x) (← val? y) (← val? z))
-    | 12 => pure (.ifNZ (← val? x) (← Stmt.ofTree? w y) (← Stmt.ofTree? w z))
-    | 13 => pure (.whileNZ (← Stmt.ofTree? w x) (← val? y) (← Stmt.ofTree? w z))
-    | _ => none
-  | .node [t, o, x, y, z] => do
-    let 6 ← val? t | none
-    pure (.bin (← BinOp.ofIndex? (← val? o)) (← val? x) (← val? y) (← val? z))
-  | _ => none
+  | .leaf _ => none
+  | .node cs => decodeNode w (cs.map fun x => (val? x, Stmt.ofTree? w x))
 
 theorem Stmt.ofTree?_tree (c : Stmt w) : Stmt.ofTree? w c.tree = some c := by
   induction c with
-  | seq a b iha ihb => simp [Stmt.tree, Stmt.ofTree?, num_val, iha, ihb]
-  | ifNZ c t e iht ihe => simp [Stmt.tree, Stmt.ofTree?, num_val, iht, ihe]
-  | whileNZ g c b ihg ihb => simp [Stmt.tree, Stmt.ofTree?, num_val, ihg, ihb]
-  | un op d a => simp [Stmt.tree, Stmt.ofTree?, num_val, UnOp.ofIndex?_index]
-  | bin op d a b => simp [Stmt.tree, Stmt.ofTree?, num_val, BinOp.ofIndex?_index]
-  | _ => simp [Stmt.tree, Stmt.ofTree?, num_val]
+  | seq a b iha ihb => simp [Stmt.tree, Stmt.ofTree?, decodeNode, val?, leValue_natBytes, iha, ihb]
+  | ifNZ c t e iht ihe => simp [Stmt.tree, Stmt.ofTree?, decodeNode, val?, leValue_natBytes, iht, ihe]
+  | whileNZ g c b ihg ihb => simp [Stmt.tree, Stmt.ofTree?, decodeNode, val?, leValue_natBytes, ihg, ihb]
+  | un op d a => simp [Stmt.tree, Stmt.ofTree?, decodeNode, val?, leValue_natBytes, UnOp.ofIndex?_index]
+  | bin op d a b => simp [Stmt.tree, Stmt.ofTree?, decodeNode, val?, leValue_natBytes, BinOp.ofIndex?_index]
+  | _ => simp [Stmt.tree, Stmt.ofTree?, decodeNode, val?, leValue_natBytes]
 
 theorem Stmt.tree_injective : Function.Injective (Stmt.tree (w := w)) := by
   intro a b h
@@ -121,15 +128,73 @@ theorem Stmt.tree_injective : Function.Injective (Stmt.tree (w := w)) := by
   rw [h, Stmt.ofTree?_tree] at this
   exact (Option.some.inj this).symm
 
+/-- Decode the DAG `#check_claim` returns, bottom-up, once per distinct node. Equal sub-trees
+decode to one shared statement, so the cost is linear in the DAG, not in the expanded tree. -/
+def Stmt.ofDag? (w : ℕ) (g : Witness.Dag) : Option (Stmt w) := Id.run do
+  let mut vals : Array (Option ℕ) := #[]
+  let mut stmts : Array (Option (Stmt w)) := #[]
+  for n in g.nodes do
+    match n with
+    | .leaf bs =>
+      vals := vals.push (some (leValue bs))
+      stmts := stmts.push none
+    | .node cs =>
+      let kids := cs.toList.map fun i => (vals[i]?.join, stmts[i]?.join)
+      vals := vals.push none
+      stmts := stmts.push (decodeNode w kids)
+  return stmts.back?.join
+
 /-- Some program with property `R` has a tree with digest `D`. -/
 def ClaimProgram (R : Stmt w → Prop) (D : ℕ) : Prop :=
   ClaimTree (fun t => ∃ c : Stmt w, c.tree = t ∧ R c) D
 
-/-- The tree `#check_claim` reads from a proof of `ClaimProgram R D` decodes to a program with
-property `R`: the tree is some program's, and decoding inverts the encoding. -/
+/-- The tree read back from a proof of `ClaimProgram R D` decodes to a program with property
+`R`: the tree is some program's, and decoding inverts the encoding. -/
 theorem ClaimProgram.extract {R : Stmt w → Prop} {t : Tree}
     (h : ∃ c : Stmt w, c.tree = t ∧ R c) : ∃ c, Stmt.ofTree? w t = some c ∧ R c := by
   obtain ⟨c, rfl, hc⟩ := h
   exact ⟨c, Stmt.ofTree?_tree c, hc⟩
+
+/-! ## Specifications
+
+A verifier states what it wants of a program as a `Spec`: one cost model, tape, input type,
+precondition and postcondition, and a selection of bounds. All selected bounds then concern the
+same program and, by determinism, the same execution from each admissible state. -/
+
+/-- What a program must do and what it may cost. The memory bound is on buffer growth relative
+to the initial state (net, then peak), as in `SpaceTriple`; it does not count registers or
+forbid freeing and reallocating. -/
+structure Spec (w : ℕ) where
+  C : CostModel
+  tape : RandomTape w
+  Input : Type
+  Pre : Input → State w → Prop
+  Post : Input → State w → Prop
+  /-- The time bound for each input, if claimed. -/
+  time : Option (Input → ℕ) := none
+  /-- The net and peak buffer-growth bounds for each input, if claimed. -/
+  space : Option (Input → ℤ × ℤ) := none
+
+/-- `c` meets every bound `S` selects. -/
+def Spec.Holds (S : Spec w) (c : Stmt w) : Prop :=
+  ∀ i, (∀ T ∈ S.time, TimeTriple S.C S.tape (S.Pre i) c (S.Post i) (T i)) ∧
+    (∀ B ∈ S.space, SpaceTriple S.C S.tape (S.Pre i) c (S.Post i) (B i).1 (B i).2)
+
+/-- With both bounds selected, they hold of one execution. -/
+theorem Spec.Holds.triple {S : Spec w} {c : Stmt w} {T : S.Input → ℕ} {B : S.Input → ℤ × ℤ}
+    (h : S.Holds c) (hT : S.time = some T) (hB : S.space = some B) (i : S.Input) :
+    Triple S.C S.tape (S.Pre i) c (fun s => S.Post i s ∧ S.Post i s) (T i) (B i).1 (B i).2 :=
+  ((h i).1 T (by simp [hT])).and_space ((h i).2 B (by simp [hB]))
+
+/-- Some program meeting `S` has a tree with digest `D`. -/
+def ClaimSpec (S : Spec w) (D : ℕ) : Prop := ClaimProgram S.Holds D
+
+/-- Close `a = b` with `Eq.refl a`, leaving the check to the kernel. The elaborator's `rfl`
+gives up on programs of about a thousand instructions; the kernel does not. -/
+elab "tree_rfl" : tactic => Lean.Elab.Tactic.withMainContext do
+  let g ← Lean.Elab.Tactic.getMainGoal
+  let some (_, a, _) := (← g.getType).eq? | throwError "tree_rfl: the goal is not an equation"
+  g.assign (← Lean.Meta.mkEqRefl a)
+  Lean.Elab.Tactic.replaceMainGoal []
 
 end Caliper
