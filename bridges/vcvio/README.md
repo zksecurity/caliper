@@ -56,6 +56,7 @@ against VCVio's random oracle) and the axiom audit.
 | `Link` | `denote_subst`, `denote_link`, `denote_subst_factor` (with non-vacuity witnesses): the denotation of linked code |
 | `Fork` | instances for the fork lemmas, `seededForkRaw`, `wp_seededFork_le_seededForkRaw`, `ForkAdequacy` (a named proposition, not proved) |
 | `Example` | the worked example |
+| `CaliperVCVioExamples/RandomOracle` | A Caliper program against VCVio's `randomOracle`: the one-call law `roImpl_apply`, the query rule `ro_query`, `prog_consistent` (same pair twice, equal answers a.s.), `collide_prob` (distinct fresh pairs collide with probability exactly `2^-w`), their VCVio forms `prog_consistent_pr`/`collide_prob_pr`, reuse next to a second oracle (`prog_consistent_game`), and runs |
 | `CaliperVCVioTest/Axioms` | `#print axioms` of the headline theorems, and a scan of every bridge theorem |
 
 ## What is proved

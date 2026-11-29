@@ -1,6 +1,7 @@
 import CaliperVCVio
 import CaliperVCVio.PortBounds
 import CaliperVCVio.Fork
+import CaliperVCVioExamples
 
 /-!
 # Axiom audit of the bridge
@@ -31,7 +32,7 @@ elab "#audit_bridge_axioms" : command => do
   for (name, ci) in env.constants.map₁.toList do
     let some idx := env.getModuleIdxFor? name | continue
     let mod := env.header.moduleNames[idx.toNat]!
-    unless (`CaliperVCVio).isPrefixOf mod do continue
+    unless (`CaliperVCVio).isPrefixOf mod || (`CaliperVCVioExamples).isPrefixOf mod do continue
     let isThm := ci matches .thmInfo _
     unless isThm || ci matches .defnInfo _ || ci matches .opaqueInfo _ do continue
     if isThm then checked := checked + 1 else checkedDefs := checkedDefs + 1
@@ -41,7 +42,7 @@ elab "#audit_bridge_axioms" : command => do
     unless extra.isEmpty do bad := bad.push (name, extra)
   if bad.isEmpty then
     logInfo m!"checked {checked} theorems and {checkedDefs} definitions in {modules.size} \
-      CaliperVCVio modules: all depend only on propext, Classical.choice, Quot.sound"
+      CaliperVCVio/CaliperVCVioExamples modules: all depend only on propext, Classical.choice, Quot.sound"
   else
     logError m!"checked {checked} theorems in {modules.size} modules; non-standard axioms \
       in: {bad.toList}"
@@ -134,6 +135,14 @@ open Caliper CaliperVCVio
 -- Fork
 #print axioms wp_seededFork_le_seededForkRaw
 #print axioms lintegral_seededFork_le_seededForkRaw
+
+-- Examples/RandomOracle
+#print axioms CaliperVCVioExamples.RandomOracle.roImpl_apply
+#print axioms CaliperVCVioExamples.RandomOracle.prog_consistent
+#print axioms CaliperVCVioExamples.RandomOracle.collide_prob
+#print axioms CaliperVCVioExamples.RandomOracle.prog_consistent_pr
+#print axioms CaliperVCVioExamples.RandomOracle.collide_prob_pr
+#print axioms CaliperVCVioExamples.RandomOracle.prog_consistent_game_vcvio
 
 -- Every theorem of the bridge
 #audit_bridge_axioms

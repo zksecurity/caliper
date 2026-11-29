@@ -34,6 +34,10 @@ require mathlib from git
 @[default_target]
 lean_lib CaliperVCVio where
 
+/-- Worked examples: Caliper programs against VCVio oracles. -/
+@[default_target]
+lean_lib CaliperVCVioExamples where
+
 /-- The axiom audit of the bridge (`CaliperVCVioTest/Axioms.lean`). -/
 @[default_target]
 lean_lib CaliperVCVioTest where
