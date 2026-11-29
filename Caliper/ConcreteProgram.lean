@@ -327,6 +327,15 @@ def nameProgram (p : Name) : MetaM ℕ := do
       by name ({qs.toList}) may be inspected rather than placed in `{p}`; inline that program."
     Witness.register wName
 
+/-- Define `n : Stmt w := value` and name it, as `concrete_program`. A generator builds a large
+program in steps: each step defines its part, mentioning earlier parts by name, and its cost is in
+its own code. -/
+def defineProgram (n : Name) (value : Expr) : MetaM ℕ := do
+  let type ← inferType value
+  addDecl <| .defnDecl {
+    name := n, levelParams := [], type, value, hints := .regular 0, safety := .safe }
+  nameProgram n
+
 /-- `concrete_program p` names the program `p`. -/
 elab "concrete_program " id:ident : command => Command.liftTermElabM do
   let p ← realizeGlobalConstNoOverloadWithInfo id

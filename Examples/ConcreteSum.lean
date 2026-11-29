@@ -167,4 +167,60 @@ run_meta do
     | _, _ => false
   unless shared q 20 do throwError "decodes to another program, or without sharing"
 
+
+/-! ## Building a program in steps
+
+A generator commits a program piece by piece with `defineProgram`: chunks first, then pairs of
+earlier pieces, each mentioning its parts by name. No step reads an earlier piece again or holds
+the whole program, so the cost is linear in the program and the memory in use does not grow with
+it (outside the test suite: 64 and 256 chunks both take about 134 ms per chunk, mostly the
+kernel's hashing, at the same peak memory). -/
+
+/-- Eight instructions for chunk `i`. -/
+def block (i : ℕ) : Stmt 64 :=
+  .imm 0 (BitVec.ofNat 64 i) ;; .imm 1 (BitVec.ofNat 64 (i + 1)) ;; .bin .add 2 0 1 ;;
+  .bin .mul 3 2 2 ;; .imm 4 (BitVec.ofNat 64 (3 * i)) ;; .bin .xor 5 3 4 ;; .mov 6 5 ;;
+  .un .not 7 6
+
+open Lean Meta in
+/-- Commit `block 0`, …, `block (n - 1)` under `pre`, then pair them up level by level (`n` a
+power of two). Returns the root. -/
+def generate (pre : Name) (n : ℕ) : MetaM Name := do
+  let mut layer : Array Name := #[]
+  for i in [0:n] do
+    let c := pre ++ Name.mkSimple s!"chunk{i}"
+    discard <| defineProgram c (mkApp (mkConst ``block) (mkNatLit i))
+    layer := layer.push c
+  let mut j := 0
+  while layer.size > 1 do
+    let mut next := #[]
+    for k in [0:layer.size / 2] do
+      let c := pre ++ Name.mkSimple s!"node{j}"
+      j := j + 1
+      discard <| defineProgram c <| mkApp3 (mkConst ``Stmt.seq) (mkNatLit 64)
+        (mkConst layer[2 * k]!) (mkConst layer[2 * k + 1]!)
+      next := next.push c
+    layer := next
+  return layer[0]!
+
+run_meta discard <| generate `Caliper.Examples.ConcreteSum.gen 16
+
+/-- The same program in one piece, for comparison. -/
+def whole : ℕ → ℕ → Stmt 64
+  | i, 0 => block i
+  | i, k + 1 => .seq (whole i k) (whole (i + 2 ^ k) k)
+
+theorem genClaim :
+    AnyProgram 92988932376077661571550177821622890458540434859727565700481193572225645970811 :=
+  any_claim gen.node14
+
+/-- info: accepted: `Caliper.Examples.ConcreteSum.genClaim` commits to 92988932376077661571550177821622890458540434859727565700481193572225645970811 -/
+#guard_msgs (substring := true) in
+#check_claim genClaim : AnyProgram
+
+-- The pieces add up to the program written in one piece, with the same commitment.
+run_meta readsBack ``genClaim ``AnyProgram (whole 0 4)
+#guard (whole 0 4).tree.digest =
+  92988932376077661571550177821622890458540434859727565700481193572225645970811
+
 end Caliper.Examples.ConcreteSum

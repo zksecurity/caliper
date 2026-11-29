@@ -16,7 +16,8 @@ Three properties of a Caliper program, each optional:
 
 When more than one is claimed, they must be about the same program. Programs are built from
 other programs, with sharing: a program that uses another must not write, hash or check it again,
-or a chain of imports costs quadratic time even with a memoized hash.
+or a chain of imports costs quadratic time even with a memoized hash. A large program must be
+buildable in steps, without materializing it whole at any point.
 
 ## Mechanism
 
@@ -58,6 +59,11 @@ Concrete:
     merges equal subtrees, so a program built with sharing is encoded in time linear in its
     distinct objects. The kernel's check of the tree also keeps the sharing (`doubling 20`,
     2²⁰ moves, is checked in well under a second).
+  - *Building in steps.* `defineProgram n value` (MetaM) defines `n := value` and names it, so a
+    generator commits a program piece by piece: each piece mentions earlier pieces by name, and
+    its cost is in its own code. No step reads an earlier piece or holds the whole program: not
+    as a `Stmt` value, not as a witness term, not in the kernel. What accumulates is the
+    environment's written-out pieces, which concreteness requires anyway.
   - *Limits of imports.* `q` must occur in `p`'s definition as a closed constant. If `G`
     inspects its argument rather than placing it (`match q with …`), the kernel check fails and
     `concrete_program` says so; such a program must be inlined. A named program reached only
@@ -121,6 +127,11 @@ Nothing else changes in Caliper or Concrete.
   its DAG has 24 nodes and decodes to a statement whose two halves are one object at every level.
 - Refusals: a program that inspects a named program; an unregistered tree constant used as a
   witness (with a true claim); a readback compared with another program.
+- A generator (`generate`) commits 16 chunks and pairs them up by name; the root's claim is
+  accepted, decodes to the same program written in one piece, and has the same digest. Outside
+  the test suite, 64 and 256 chunks (8 instructions each) both take about 134 ms per chunk, at the
+  same peak memory (3.74 and 3.76 GB, the Mathlib import), so the cost is linear and the memory
+  does not grow.
 - Timing (outside the test suite): naming a 2,000-instruction line takes about 9 s, mostly the
   kernel; a chain of named programs, each adding one instruction to the previous, costs about
   18 ms per step for 100 steps and for 400 steps, so it is linear.
@@ -133,6 +144,13 @@ Each test was checked to fail when the expected program is changed. Axioms: `pro
 - **`Stmt.tree` itself.** Running `Stmt.tree` (or `witness% p.tree`) on a shared value still
   expands the sharing; `concrete_program` does not run it, and the kernel's check of it keeps
   the sharing.
+- **Kernel hashing.** Each new node costs a SHA3 evaluated by the kernel (`decide` per node in
+  `concrete_tree`), a few milliseconds each; it dominates every step above. A million
+  distinct instructions would take hours. This is Concrete's proof of digests, not this design.
+- **Whole-program passes outside building.** `#check_claim`'s axiom collection walks every
+  declaration the claim depends on, so checking a claim costs the whole program once (checking
+  every intermediate claim would be quadratic). `Stmt.ofDagNamed?` materializes the program,
+  shared, for a consumer that wants it.
 - **Depth.** `seq` is binary, so `n` straight-line instructions give a tree of depth `n`.
   4,000 worked at default limits; the limit was not searched. Naming parts keeps each tree shallow.
 - **Decoder.** `Stmt.ofTree?` is a left inverse, not a validator: it accepts `[0]` as well as
