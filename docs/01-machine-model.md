@@ -93,7 +93,7 @@ Costs come from a `CostModel`: a table indexed by the *instruction*, never by th
   The proved statement is data-independence of the *abstract time counter*: every input yields the same `t`.
   It does not cover memory-access addresses, allocation sizes, memory profiles, or faults; see [Limitations](05-limitations.md).
 - One deliberate exception: resizing is charged per word of the *new* length.
-  `memResize`(`I`) to length `n` costs `C.memResize + n * C.allocPerWord`, i.e. a base (0 in both shipped tables, since static names and explicit lengths admit an arena/bump allocator) plus at least one tick per word of the new length, which covers a realloc copying up to `n` surviving words and zeroing the new ones; so no instruction can acquire `n` words in `o(n)` time.
+  `memResize`(`I`) to length `n` costs `C.memResize + n * C.allocPerWord`, i.e. a base (1 in both shipped tables: the instruction itself, storing the length) plus at least one tick per word of the new length, which covers a realloc copying up to `n` surviving words and zeroing the new ones; so no instruction can acquire `n` words in `o(n)` time.
   The free `memResizeI b 0` costs only the base and credits the whole length.
   The memory profile of a resize is net `newLen - oldLen` and peak `newLen`, since a copying realloc holds old and new at once; `newLen · allocPerWord ≥ newLen` keeps the peak within the time.
   For `memResizeI` the length is an immediate, so static pricing still applies; the dynamic `memResize` reads its length from a register, so its time is data-dependent and it is excluded from `Stmt.Straight`, like a loop.
@@ -104,8 +104,8 @@ Costs come from a `CostModel`: a table indexed by the *instruction*, never by th
 - Bounds proved for a generic `C` instantiate to any concrete table: `CostModel.unit` (all 1) or `CostModel.cycles` (a rough modern-CPU latency table).
   The *shape* of the machine guarantees state-independence, the *table* calibrates it.
 - Genericity cuts both ways: a degenerate table with a zero entry makes cost claims vacuous, since a model that prices real work at zero certifies any program under any budget.
-  `CostModel.Admissible` requires every entry pricing an instruction to be ≥ 1, including the per-op `un`/`bin` entries and `allocPerWord`; both shipped tables are proved admissible.
-  One entry is exempt, free-is-free: the resize *base* `memResize`, which needs no bound because `allocPerWord` already keeps the full resize charge ≥ 1 per word of new length; the only zero-time resize is the zero-length one, the free, whose release work was priced into the acquisitions that created the buffer.
+  `CostModel.Admissible` requires every entry pricing an instruction to be ≥ 1, including the per-op `un`/`bin` entries, the resize base `memResize` and `allocPerWord`; both shipped tables are proved admissible.
+  So no instruction is free: under an admissible table every executed instruction, the free included, costs at least a tick.
   Under an admissible model `Exec.peak_le_time` applies through `Exec.peak_le_time_admissible`.
 
 The cost table and its unit-cost instance are defined as follows:

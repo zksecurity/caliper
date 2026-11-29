@@ -176,7 +176,7 @@ theorem spec {C : CostModel} (src dst : BufId) (hne : dst ≠ src)
     · rw [Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
 
 /-- Copy `#[7, 11, 13]` from buffer 0 to buffer 1:
-`(dst contents, time, net, peak)`, with time `25 = timeBound .unit 3` and memory
+`(dst contents, time, net, peak)`, with time `26 = timeBound .unit 3` and memory
 `(3, 3)`, instances of `spec`. -/
 def demo : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
   (run .unit Caliper.RandomTape.zero 1000 (code 0 1)
@@ -184,7 +184,7 @@ def demo : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
         bufs := fun b => if b = 0 then #[7, 11, 13] else #[] }).map
     fun (s, t, d, p) => (s.bufs 1, t, d, p)
 
-/-- info: some (#[7#64, 11#64, 13#64], 25, 3, 3) -/
+/-- info: some (#[7#64, 11#64, 13#64], 26, 3, 3) -/
 #guard_msgs in
 #eval demo
 
@@ -310,7 +310,7 @@ def demo : Option (Word 64 × ℕ × ℕ × ℤ × ℤ) :=
         bufs := fun b => if b = 0 then #[3, 5, 9] else #[] }).map
     fun (s, t, d, p) => (s.regs 0, (s.bufs 0).size, t, d, p)
 
-/-- info: some (17#64, 0, 22, -3, 0) -/
+/-- info: some (17#64, 0, 23, -3, 0) -/
 #guard_msgs in
 #eval demo
 

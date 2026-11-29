@@ -146,7 +146,7 @@ inductive Stmt (w : ℕ) where
   semantics as `memResize` at that length, but the charge `C.memResize + n *
   C.allocPerWord` is a pure function of the instruction, so static pricing
   (`Stmt.Straight`, `staticTime`) applies. `memResizeI b 0` is the free: it costs
-  only the base `C.memResize` (0 in both shipped tables) and credits the whole
+  only the base `C.memResize` (1 in both shipped tables) and credits the whole
   length.
 
   The immediate is a word, like `memResize`'s register, so a resize can only set a
@@ -184,13 +184,10 @@ structure CostModel where
   un : UnOp → ℕ := fun _ => 1
   bin : BinOp → ℕ := fun _ => 1
   /-- Base cost of a resize: a resize to length `n` costs
-  `memResize + n * allocPerWord`. 0 in both shipped tables, since static buffer
-  names admit an arena/bump allocator. The free, `memResizeI b 0`, costs only this
-  base: the released words' teardown was priced by the per-word charges that
-  acquired them. `CostModel.Admissible` exempts this base. (The certified peak
-  counts live buffer words, not allocator fragmentation: a non-reclaiming arena
-  under copying reallocs can use up to about twice the peak.) -/
-  memResize : ℕ := 0
+  `memResize + n * allocPerWord`. The base pays for the instruction itself (storing
+  the length), so even the free, `memResizeI b 0`, costs at least a tick. (The
+  certified peak counts live buffer words, not allocator fragmentation.) -/
+  memResize : ℕ := 1
   /-- Per-word cost of a resize, charged on the full *new* length (a realloc may
   copy every surviving word and zero every new one). `1 ≤ allocPerWord` makes peak
   memory bounded by running time (`Exec.peak_le_time`). -/
@@ -201,9 +198,8 @@ structure CostModel where
   /-- Cost of testing a condition register and taking the branch. -/
   branch : ℕ := 1
 
-/-- Uniform model: every priced entry is 1, so a resize costs one tick per word of
-the new length with no base, and a resize to 0 (the free) costs nothing (see
-`memResize`). -/
+/-- Uniform model: every priced entry is 1, so a resize to length `n` costs `n + 1`
+and the free costs 1. -/
 def CostModel.unit : CostModel := {}
 
 /-- A coarse "cycles on a modern out-of-order core" model, here to show that bounds
@@ -213,7 +209,7 @@ def CostModel.cycles : CostModel where
     | .mul | .mulhi => 3
     | .udiv | .umod => 30
     | _ => 1
-  memResize := 0  -- no malloc: static buffer names admit an arena/bump allocator
+  memResize := 1  -- no malloc: static buffer names admit an arena/bump allocator
   -- one cycle per word of new length: a cache-line-amortised zeroing store or
   -- copy. Kept ≥ 1 so `Exec.peak_le_time` applies to this table.
   allocPerWord := 1
@@ -227,21 +223,18 @@ instruction runs for free, and no word of live memory is acquired for free.
 The predicate exists because every cost theorem is generic in `C`, and a degenerate
 table with a zero entry makes cost claims vacuous: a model pricing real work at zero
 certifies any program under any budget, and peak memory can exceed running time.
-Under an admissible model every executed instruction other than a zero-length
-resize contributes a tick to `t` (`skip` is no instruction and costs nothing), and
-the `allocPerWord` field is literally the `1 ≤ C.allocPerWord` hypothesis of `Exec.peak_le_time`. Both shipped tables are
-proved admissible (`CostModel.unit.admissible`, `CostModel.cycles.admissible`).
-
-One exemption, free-is-free: the resize *base* `memResize`, since `allocPerWord`
-already keeps the full resize charge ≥ 1 per word of new length. The only
-zero-time resize is the zero-length one, the free, which acquires nothing and
-whose release work was priced into the acquisitions that created the buffer. -/
+Under an admissible model every executed instruction contributes a tick to `t`
+(`skip` is no instruction and costs nothing), and the `allocPerWord` field is
+literally the `1 ≤ C.allocPerWord` hypothesis of `Exec.peak_le_time`. Both shipped
+tables are proved admissible (`CostModel.unit.admissible`,
+`CostModel.cycles.admissible`). -/
 structure CostModel.Admissible (C : CostModel) : Prop where
   imm : 1 ≤ C.imm
   rand : 1 ≤ C.rand
   mov : 1 ≤ C.mov
   un : ∀ op, 1 ≤ C.un op
   bin : ∀ op, 1 ≤ C.bin op
+  memResize : 1 ≤ C.memResize
   allocPerWord : 1 ≤ C.allocPerWord
   memLen : 1 ≤ C.memLen
   memLoad : 1 ≤ C.memLoad
@@ -402,7 +395,7 @@ inductive Exec (C : CostModel) (tape : RandomTape w) : Stmt w → State w → St
         ((s.regs n).toNat : ℤ)
   /-- Resize (immediate): identical semantics at length `n`, with the per-word time
   charge a pure function of the instruction. At `n = 0` this is the free: time
-  `C.memResize` (0 in both shipped tables), net `-|b|`, peak 0. -/
+  `C.memResize` (1 in both shipped tables), net `-|b|`, peak 0. -/
   | memResizeI {b n s} :
       Exec C tape (.memResizeI b n) s (s.resizeBuf b n.toNat)
         (C.memResize + n.toNat * C.allocPerWord)

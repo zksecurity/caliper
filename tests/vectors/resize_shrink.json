@@ -8,6 +8,6 @@
   "initial_mem": [[1048576, [5, 1, 2, 3, 4, 5]]],
   "expected_regs": [[5, 2], [6, 9], [7, 4], [8, 3]],
   "expected_bufs": [[1048576, 4, [1, 2, 0, 9]]],
-  "caliper_steps": 11,
+  "caliper_steps": 13,
   "result_reg": 7
 }

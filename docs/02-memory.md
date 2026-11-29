@@ -31,15 +31,15 @@ What differs is the accounting, and the split follows the information: buffer co
 Nothing about the split makes registers cheaper; it makes their accounting exact without runtime instructions.
 The dynamic-side principle, in one paragraph:
 
-> Every resize costs one step per word of the *new* length, surviving words included (growing `c → 2c` charges `2c`, not `c`), and those per-word charges price each word's creation and zeroing, any copy, and its eventual destruction; there is no per-object base, since buffer names are static and lengths explicit.
+> Every resize costs one step per word of the *new* length, surviving words included (growing `c → 2c` charges `2c`, not `c`), and those per-word charges price each word's creation and zeroing, any copy, and its eventual destruction; on top of that, every resize pays a base for the instruction itself.
 > Holding words is free.
-> Releasing it (a resize to 0) is free.
+> Releasing them (a resize to 0) costs only the base.
 
 Dynamic live memory is the sum of buffer lengths: `memResize`/`memResizeI` change it by `newLen - oldLen` (a charge when growing, a credit when shrinking), and stores overwrite words already paid for.
 Since a buffer's length is its only size, there is no reserved-but-unfilled capacity: every word the metric counts is readable, and every readable word is counted.
 The memory profile of a resize is net `newLen - oldLen` and peak `newLen`: a realloc that cannot resize in place allocates the new region, copies, and only then releases the old one, so for a moment both coexist, `oldLen + newLen` words, i.e. `newLen` above the starting footprint.
 Charging the whole new length as the peak makes `p` a true high-water mark for every implementation of the realloc contract, in place or copying; a fresh acquisition (`oldLen = 0`) and the free (`newLen = 0`, peak 0) are priced exactly as before.
-Releasing is free in *time* as well: the free `memResizeI b 0` costs only the base `C.memResize`, 0 in both tables, since a release only ever shrinks the footprint and every released word was charged by an earlier resize whose per-word charge covers creation and destruction.
+Releasing costs only the base in *time*: the free `memResizeI b 0` costs `C.memResize`, 1 in both tables, since a release only ever shrinks the footprint and every released word was charged by an earlier resize whose per-word charge covers creation and destruction.
 That is the only split stable across real allocators, since a buffer's teardown (freelist push, deferred coalescing, `munmap`) is bounded by size-linear work already paid when its words were acquired.
 A free of a never-acquired buffer name is statically detectable and elidable by a backend.
 Profiles compose like high-water marks:

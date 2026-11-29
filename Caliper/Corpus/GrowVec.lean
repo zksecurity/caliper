@@ -353,7 +353,7 @@ def demoProg (ys : List (Word w)) : Stmt w :=
 
 /-- Five pushes from length 1: doublings at fills 1, 2 and 4, final length 8, the
 last three words still zero. `(buffer, fill, time, net, peak)`: time
-`54 = 2 + pushesTime .unit 0 1 5` (at most `2 + 5 · amortCost .unit = 62`), net memory 8 and peak 12: the last
+`58 = 3 + pushesTime .unit 0 1 5` (at most `3 + 5 · amortCost .unit = 68`), net memory 8 and peak 12: the last
 doubling, from 4 to 8 words, holds both regions at once on top of the 4 already
 live. -/
 def demo : Option (Array (Word 64) × ℕ × ℕ × ℤ × ℤ) :=
@@ -361,11 +361,11 @@ def demo : Option (Array (Word 64) × ℕ × ℕ × ℤ × ℤ) :=
       (State.init 64)).map
     fun (s, t, d, p) => (s.bufs 0, (s.regs 0).toNat, t, d, p)
 
-/-- info: some (#[10#64, 20#64, 30#64, 40#64, 50#64, 0#64, 0#64, 0#64], 5, 54, 8, 12) -/
+/-- info: some (#[10#64, 20#64, 30#64, 40#64, 50#64, 0#64, 0#64, 0#64], 5, 58, 8, 12) -/
 #guard_msgs in
 #eval demo
 
-#guard pushesTime .unit 0 1 5 = 52 ∧ amortCost .unit = 12
+#guard pushesTime .unit 0 1 5 = 55 ∧ amortCost .unit = 13
 #guard pushesTime .unit 0 1 1000 ≤ 1000 * amortCost .unit
 
 /-- info: 4 -/
