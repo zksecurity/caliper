@@ -131,9 +131,9 @@ protected theorem memResize {P Q : State w → Prop} {b : BufId} {n : Reg} {N : 
 /-- Resize (immediate): time and peak are the syntactic `C.memResize + n *
 C.allocPerWord` and `n`; the net charge `n - oldLen` is bounded by `D`. At `n = 0`
 this is the free, crediting whatever lower bound on the old length `D` records. -/
-protected theorem memResizeI {P Q : State w → Prop} {b : BufId} {n : ℕ} {D : ℤ}
-    (h : ∀ s, P s → (n : ℤ) - (s.bufs b).size ≤ D ∧ Q (s.resizeBuf b n)) :
-    Triple C tape P (.memResizeI b n) Q (C.memResize + n * C.allocPerWord) D n :=
+protected theorem memResizeI {P Q : State w → Prop} {b : BufId} {n : Word w} {D : ℤ}
+    (h : ∀ s, P s → (n.toNat : ℤ) - (s.bufs b).size ≤ D ∧ Q (s.resizeBuf b n.toNat)) :
+    Triple C tape P (.memResizeI b n) Q (C.memResize + n.toNat * C.allocPerWord) D n.toNat :=
   fun s hs => ⟨_, _, _, _, .memResizeI, (h s hs).2, le_refl _, (h s hs).1, le_refl _⟩
 
 protected theorem memLen {P Q : State w → Prop} {d : Reg} {b : BufId}

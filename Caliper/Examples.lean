@@ -435,7 +435,7 @@ def timeBound (C : CostModel) (n : ℕ) : ℕ :=
     + n * (C.imm + C.memStore + C.memLoad + C.imm + C.bin .add)
 
 /-- Linear time, net memory 0 and peak memory 1, for any `n`. -/
-theorem spec {C : CostModel} (sb : BufId) (n : ℕ) (hn : n < 2 ^ w) :
+theorem spec {C : CostModel} (sb : BufId) (n : ℕ) (hn : n < 2 ^ w) (hw : 0 < w) :
     Triple C Caliper.RandomTape.zero (fun s => s.regs 2 = BitVec.ofNat w n) (code sb)
       (fun s => s.bufs sb = #[])
       (timeBound C n) 0 1 := by
@@ -474,9 +474,13 @@ theorem spec {C : CostModel} (sb : BufId) (n : ℕ) (hn : n < 2 ^ w) :
       (.memResizeI sb 1)
       (fun s => s.regs 2 = BitVec.ofNat w n ∧ (s.bufs sb).size = 1)
       (C.memResize + 1 * C.allocPerWord) 1 1 := by
-    apply Triple.memResizeI
-    intro s hlim
-    exact ⟨by omega, by simp [hlim], by simp⟩
+    have hone : (1 : Word w).toNat = 1 := BitVec.toNat_one hw
+    have h := Triple.memResizeI (C := C) (tape := Caliper.RandomTape.zero) (b := sb)
+      (n := (1 : Word w)) (D := 1)
+      (P := fun s => s.regs 2 = BitVec.ofNat w n)
+      (Q := fun s => s.regs 2 = BitVec.ofNat w n ∧ (s.bufs sb).size = 1)
+      (fun s hlim => by simp only [hone]; exact ⟨by omega, by simp [hlim], by simp⟩)
+    simpa only [hone, Nat.cast_one] using h
   have h2 : Triple C Caliper.RandomTape.zero
       (fun s => s.regs 2 = BitVec.ofNat w n ∧ (s.bufs sb).size = 1)
       (.imm 0 0) (Inv sb n n) C.imm 0 0 := by
@@ -490,7 +494,7 @@ theorem spec {C : CostModel} (sb : BufId) (n : ℕ) (hn : n < 2 ^ w) :
       (C.memResize + 0 * C.allocPerWord) (-(1 : ℤ)) ((0 : ℕ) : ℤ) := by
     apply Triple.memResizeI
     rintro s ⟨k', ⟨⟨hlim, hik, hsz⟩, hflag⟩, hzero⟩
-    exact ⟨by rw [hsz]; omega, by simp⟩
+    exact ⟨by simp [hsz], by simp⟩
   refine ((h1.seq (h2.seq (hW.seq hF))).conseq (fun _ h => h)
     (fun _ h => h) (le_of_eq (by unfold timeBound; ring)) (by simp) (by simp))
 

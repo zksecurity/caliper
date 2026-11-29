@@ -50,7 +50,7 @@ def Stmt.render : Stmt w → List String
   | .un op d a => [s!"{pad op.mnemonic 5}r{d}, r{a}"]
   | .bin op d a b => [s!"{pad op.mnemonic 5}r{d}, r{a}, r{b}"]
   | .memResize b n => [s!"{pad "mem.resize" 10}b{b}, r{n}"]
-  | .memResizeI b n => [s!"{pad "mem.resizei" 10}b{b}, {n}"]
+  | .memResizeI b n => [s!"{pad "mem.resizei" 10}b{b}, {n.toNat}"]
   | .memLen d b => [s!"{pad "mem.len" 10}r{d}, b{b}"]
   | .memLoad d b i => [s!"{pad "mem.load" 10}r{d}, b{b}[r{i}]"]
   | .memStore b i src => [s!"{pad "mem.store" 10}b{b}[r{i}], r{src}"]

@@ -149,16 +149,12 @@ inductive Stmt (w : ℕ) where
   only the base `C.memResize` (0 in both shipped tables) and credits the whole
   length.
 
-  Hazard: the immediate is a bare `ℕ`, so unlike `memResize`, whose length comes
-  from a `w`-bit register and is `< 2 ^ w`, a `memResizeI` with `n ≥ 2 ^ w` is
-  expressible. Every cost and semantics theorem still holds, but a buffer that long
-  makes `memLen` read back a wrapped length. Keep immediate lengths `< 2 ^ w`; the
-  builder's `Mem.allocI` enforces that bound. -/
-  | memResizeI (b : BufId) (n : ℕ)
-  /-- `d ← |b|`, the length. It is loaded as `BitVec.ofNat w size`, so it is exact
-  only while the size is `< 2 ^ w`; past that it reads back wrapped, reachable only
-  through a `memResizeI` immediate length `≥ 2 ^ w`, since register-driven lengths
-  are `< 2 ^ w`. -/
+  The immediate is a word, like `memResize`'s register, so a resize can only set a
+  length `< 2 ^ w`, which `memLen` reads back exactly. A numeral immediate is
+  reduced mod `2 ^ w`, as every `Word w` literal is. -/
+  | memResizeI (b : BufId) (n : Word w)
+  /-- `d ← |b|`, the length, loaded as `BitVec.ofNat w size`. Exact for every length
+  a resize sets, since both resize forms take a `w`-bit length. -/
   | memLen (d : Reg) (b : BufId)
   /-- `d ← b[i]`; requires `i < |b|`. -/
   | memLoad (d : Reg) (b : BufId) (i : Reg)
@@ -408,10 +404,10 @@ inductive Exec (C : CostModel) (tape : RandomTape w) : Stmt w → State w → St
   charge a pure function of the instruction. At `n = 0` this is the free: time
   `C.memResize` (0 in both shipped tables), net `-|b|`, peak 0. -/
   | memResizeI {b n s} :
-      Exec C tape (.memResizeI b n) s (s.resizeBuf b n)
-        (C.memResize + n * C.allocPerWord)
-        ((n : ℤ) - ((s.bufs b).size : ℤ))
-        (n : ℤ)
+      Exec C tape (.memResizeI b n) s (s.resizeBuf b n.toNat)
+        (C.memResize + n.toNat * C.allocPerWord)
+        ((n.toNat : ℤ) - ((s.bufs b).size : ℤ))
+        (n.toNat : ℤ)
   | memLen {d b s} :
       Exec C tape (.memLen d b) s (s.setReg d (BitVec.ofNat w (s.bufs b).size)) C.memLen 0 0
   | memLoad {d b i s} (h : (s.regs i).toNat < (s.bufs b).size) :
@@ -494,7 +490,7 @@ theorem Exec.net_and_peak_le_time {C : CostModel} {c : Stmt w} {s s' : State w}
     have := Nat.le_mul_of_pos_right (s.regs n).toNat (show 0 < C.allocPerWord by omega)
     constructor <;> push_cast <;> omega
   | @memResizeI b n s =>
-    have := Nat.le_mul_of_pos_right n (show 0 < C.allocPerWord by omega)
+    have := Nat.le_mul_of_pos_right n.toNat (show 0 < C.allocPerWord by omega)
     constructor <;> push_cast <;> omega
   | seq _ _ ih₁ ih₂ => obtain ⟨h₁, h₂⟩ := ih₁; obtain ⟨h₃, h₄⟩ := ih₂
                        constructor <;> push_cast <;> omega
@@ -723,7 +719,7 @@ def Stmt.staticTime (C : CostModel) : Stmt w → ℕ
   | .un op .. => C.un op
   | .bin op .. => C.bin op
   | .memResize .. => C.memResize
-  | .memResizeI _ n => C.memResize + n * C.allocPerWord
+  | .memResizeI _ n => C.memResize + n.toNat * C.allocPerWord
   | .memLen .. => C.memLen
   | .memLoad .. => C.memLoad
   | .memStore .. => C.memStore
@@ -778,7 +774,7 @@ theorem Exec.allocFree_space {C : CostModel} {c : Stmt w} {s s' : State w} {t : 
     obtain ⟨h3, h4⟩ := ih₂ ha.2
     omega
   | memResize => exact ha.elim
-  | memResizeI => subst ha; omega
+  | memResizeI => subst ha; simp
   | ifNZ_true _ _ ih => obtain ⟨h1, h2⟩ := ih ha.1; omega
   | ifNZ_false _ _ ih => obtain ⟨h1, h2⟩ := ih ha.2; omega
   | while_done _ _ ihg => obtain ⟨h1, h2⟩ := ihg ha.1; omega
@@ -1073,9 +1069,9 @@ def run (C : CostModel) (tape : RandomTape w) : ℕ → Stmt w → State w → O
           ((s.regs n).toNat : ℤ) - ((s.bufs b).size : ℤ),
           ((s.regs n).toNat : ℤ))
     | .memResizeI b n =>
-        some (s.resizeBuf b n, C.memResize + n * C.allocPerWord,
-          (n : ℤ) - ((s.bufs b).size : ℤ),
-          (n : ℤ))
+        some (s.resizeBuf b n.toNat, C.memResize + n.toNat * C.allocPerWord,
+          (n.toNat : ℤ) - ((s.bufs b).size : ℤ),
+          (n.toNat : ℤ))
     | .memLen d b =>
         some (s.setReg d (BitVec.ofNat w (s.bufs b).size), C.memLen, 0, 0)
     | .memLoad d b i =>

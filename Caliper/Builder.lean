@@ -227,10 +227,8 @@ def resize (b : Buf w) (n : Exp w) : Build w Unit := do
   let rn ← Build.compileExp n
   Build.emit (.memResize b.id rn)
 
-/-- Resize `b` to the immediate length `n` (`memResizeI`, statically priced). The
-immediate is a bare `ℕ`; the autoparam `n < 2 ^ w` keeps `memLen` exact on
-builder-produced programs. -/
-def resizeI (b : Buf w) (n : ℕ) (_h : n < 2 ^ w := by norm_num) : Build w Unit :=
+/-- Resize `b` to the immediate length `n` (`memResizeI`, statically priced). -/
+def resizeI (b : Buf w) (n : Word w) : Build w Unit :=
   Build.emit (.memResizeI b.id n)
 
 /-- Release `b`: `memResizeI b 0`. -/
@@ -250,11 +248,11 @@ def alloc (n : Exp w) : Build w (Buf w) := do
   Build.emit (.memResize b.id rn)
   return b
 
-/-- A fresh all-zero buffer of immediate length `n < 2 ^ w`, statically priced. -/
-def allocI (n : ℕ) (h : n < 2 ^ w := by norm_num) : Build w (Buf w) := do
+/-- A fresh all-zero buffer of immediate length `n`, statically priced. -/
+def allocI (n : Word w) : Build w (Buf w) := do
   let b : Buf w := ⟨← Build.freshBuf⟩
   b.free
-  b.resizeI n h
+  b.resizeI n
   return b
 
 end Mem

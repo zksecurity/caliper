@@ -422,7 +422,7 @@ where this bound is used). On straight code it bounds the peak of every
 execution (`Exec.straight_peak_le_allocTotal`). -/
 def Stmt.allocTotal : Stmt w → ℕ
   | .seq c₁ c₂ => c₁.allocTotal + c₂.allocTotal
-  | .memResizeI _ n => n
+  | .memResizeI _ n => n.toNat
   | .ifNZ _ t e => t.allocTotal + e.allocTotal
   | .whileNZ g _ b => g.allocTotal + b.allocTotal
   | _ => 0
@@ -545,7 +545,7 @@ theorem ScratchLoop.total_space {C : CostModel} (n : ℕ) (hn : n < 2 ^ 64) :
     SpaceBound C RandomTape.zero (fun s => s.regs 2 = BitVec.ofNat 64 n)
       (Examples.ScratchLoop.code 0)
       (fun s => s.bufs 0 = #[]) 6 :=
-  (Examples.ScratchLoop.spec 0 n hn).space.spaceBound (by decide)
+  (Examples.ScratchLoop.spec 0 n hn (by decide)).space.spaceBound (by decide)
 
 /-- `Iota` (on buffer 0): buffer peak `n` + register peak 4 = total `n + 4`, the one
 genuinely linear-space example. -/

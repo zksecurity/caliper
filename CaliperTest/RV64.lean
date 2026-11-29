@@ -305,12 +305,12 @@ partial def lowerStmt (ctx : Ctx) : Stmt 64 → Except String (Array UInt32)
     .ok (li s1 l.base ++ resizeTo rn)
   | .memResizeI b n => do
     let l ← ctx.find b
-    if l.cap < n then
-      .error s!"buffer b{b}: immediate length {n} exceeds its declared region {l.cap}"
+    if l.cap < n.toNat then
+      .error s!"buffer b{b}: immediate length {n.toNat} exceeds its declared region {l.cap}"
     else if n = 0 then
       .ok (li s1 l.base ++ #[sd 0 0 s1])   -- free: empty
     else
-      .ok (li s1 l.base ++ li s4 n ++ resizeTo s4)
+      .ok (li s1 l.base ++ li s4 n.toNat ++ resizeTo s4)
   | .memLen d b => do
     let rd ← regMap d
     let l ← ctx.find b
