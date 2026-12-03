@@ -23,15 +23,22 @@ The extractor `forkE nR nB TA A` is a Caliper program over the tape alone. It ru
 with the logging handler `logH` (coins and hash answers drawn from the tape and pushed into
 two log buffers), rewinds (`midF`: saves the first output, restores `A`'s registers from
 private copies and releases `A`'s buffers), and runs `A` again with the replaying handler
-`replayH`: coins come back from the coin log, and the hash answers come back from the hash
-log *except the last one*, which, with everything after it, is re-answered freshly from the
-tape. Restrictions of this example, all visible in the statements:
+`replayH`: coins come back from the coin log by position, before and after the fork point,
+while the log lasts (then fresh), and the hash answers come back from the hash log *except the
+last one*: that query (the fork point) and every later hash query are re-answered freshly from
+the tape. Restrictions of this example, all visible in the statements:
 
 * the fork point is fixed at the **last** logged hash query, not an index chosen by the
   adversary;
 * the adversary receives no input in buffers: its buffers must be unallocated at the start
   (`∀ b < nB, s.caps b = 0 ∧ s.bufs b = #[]`), and the rewind frees them rather than
-  restoring their contents (registers are saved and restored).
+  restoring their contents (registers are saved and restored);
+* the first run contributes a single word, register `0` (saved in `nR + 6`): its other
+  registers are restored, its buffers freed, and the observable of `forkE_dist` is blind to
+  the extractor's logs, so a fork answer is visible only through the adversary's output;
+* `hTA : TA + 1 < 2 ^ w` keeps the replay cursors from wrapping. It is stated on the time
+  bound `TA` in cost units because `TA` is also the log capacity; only the number of calls
+  plus one must fit in a word, so it is sufficient, not necessary, and harmless at `w = 64`.
 
 Proved here, all parametric in `A`:
 
@@ -52,7 +59,8 @@ Proved here, all parametric in `A`:
   `replayImpl`, started at the replay state of the first run's log (`replayOf`). Two
   applications of the coupling `Implements.coupled`, one per run. The fork answer is
   `replayImpl`'s fresh uniform word, independent of the first run.
-* **`toyA_fork_collision`**: a consequence no non-rewinding extractor has. For the toy
+* **`toyA_fork_collision`**: a consequence the copy-once extractor `noForkE` does not have
+  (`noForkE_toyA_agree`). For the toy
   adversary `toyA`, whose output is `H(c) ⊕ H(input)` with the input hashed last, the first
   and second outputs agree with probability exactly `2^-8`: the fork answer is fresh. The
   extractor `noForkE` that runs `A` once and copies its output gets probability one
@@ -326,7 +334,7 @@ theorem logH_implements (C : CostModel) (nR nB TA k : ℕ) (s₀ : State w) :
 
 /-- **Second run: replay.** Coins come from the coin log while it lasts, then fresh. Hash
 answer `i` comes from the hash log while `i + 1 <` its length, so the last logged hash
-query (the fork point) and everything after it are answered freshly. Both cursors advance
+query (the fork point) and every later hash query are answered freshly. Both cursors advance
 only when replaying, so they never pass the log lengths and never wrap. -/
 def replayH (nR nB : ℕ) : Handler TapeOp AdvIdx w
   | .coin, dsts, _ =>
@@ -637,8 +645,9 @@ def midF (nR nB : ℕ) : Stmt TapeOp w :=
   .mov (nR + 6) 0 ;; copyRegs 0 (nR + 7) nR ;; freeBufs nB
 
 /-- **The forking extractor**, a Lean function of the adversary's code: run it with logged
-coins and answers, rewind, run it again replaying the coins and every hash answer before the
-last one, answering the last one and everything after it freshly. -/
+coins and answers, rewind, run it again replaying the coins (by position, while the log lasts)
+and every hash answer before the last one, answering the last hash query and every later hash
+query freshly. -/
 def forkE (nR nB TA : ℕ) (A : Stmt AdvIdx w) : Stmt TapeOp w :=
   setupF nR nB TA ;; A.subst (logH nB) ;; midF nR nB ;; A.subst (replayH nR nB)
 
@@ -1112,9 +1121,12 @@ theorem replayH_implementsV (C : CostModel) (nR nB TA k : ℕ) (hTA : TA + 1 < 2
 `v` (register `nR + 6`) and the final state `s'`, blind to the extractor's footprint, the
 extractor's expectation against the uniform tape is the two-stage experiment: run `A` from
 `s` against `logIdeal TA` (fresh answers, logged), then run `A` again from `s` against
-`replayImpl` started at the first run's log (coins and every hash answer before the last
-replayed, the last hash query and everything after it answered freshly), and read `f` at
-the first output and the second run's final state.
+`replayImpl` started at the first run's log (coins replayed by position while the log lasts,
+every hash answer before the last replayed, the last hash query and every later hash query
+answered freshly), and read `f` at the first output and the second run's final state.
+
+`hTA` keeps the replay cursors from wrapping; see the module docstring for why it is stated
+on the time bound `TA`.
 
 An equality, not a bound: the extractor's code induces exactly this joint law of the two
 runs. Proof: the setup and the rewind are deterministic (`wp_seq_of_exec_nil`), and each
@@ -1192,6 +1204,50 @@ example : (run tapeSpec CostModel.unit (tapeD toyTape) 40 (forkE 4 2 8 toyA) (St
 /-- The proved worst-case bound at the uniform table: `forkTime` is `100` here, against the
 `60` of this run. -/
 example : forkTime (w := 8) CostModel.unit 4 2 8 = 100 := by decide
+
+/-- **The contract is satisfiable**: `toyA` meets `Stmt.AdvContract` (four calls and one `xor`,
+no memory; straight-line code against any lossless oracle terminates). A non-vacuity check of
+the contract's `ast` premise. -/
+theorem toyA_contract (C : CostModel) :
+    toyA.AdvContract (advSpec 1) C (fun _ => True) (fun _ => True) (4 + C.bin .xor) 0 0 where
+  bound s τ s' t d p _ he := by
+    cases he with
+    | seq h₁ h₂ =>
+      cases h₁
+      cases h₂ with
+      | seq h₃ h₄ =>
+        cases h₃
+        cases h₄ with
+        | seq h₅ h₆ =>
+          cases h₅
+          cases h₆ with
+          | seq h₇ h₈ =>
+            cases h₇
+            cases h₈
+            exact ⟨by omega, by simp, by simp⟩
+  ast ρ J hJ s ρ₀ _ := by
+    have hq : ∀ (o : AdvIdx) (d : Reg) (args : List Reg), args.length = (advSpec 1).dom o →
+        ProbTriple (advSpec 1) J C (fun _ _ => True) (.query o [d] args) (fun _ _ => True)
+          1 0 0 :=
+      fun o d args ha => ProbTriple.query_of_lossless hJ ha rfl (List.nodup_singleton d)
+        fun _ _ _ _ _ _ _ => trivial
+    have hb := ProbTriple.of_triple (I := J) (Triple.bin (S := advSpec 1) (C := C)
+      (P := fun _ => True) (Q := fun _ => True) (op := .xor) (d := 0) (a := 2) (b := 3)
+      fun _ _ => trivial) (fun _ => True)
+    have h := (hq .coin 1 [] rfl).seq ((hq .hash 2 [1] rfl).seq ((hq .hash 3 [1] rfl).seq
+      ((hq .hash 3 [0] rfl).seq (hb.conseq (fun _ _ _ => ⟨trivial, trivial⟩)
+        (fun _ _ _ => trivial) le_rfl le_rfl le_rfl))))
+    exact wp_ind_eq_one_mono (h s ρ₀ trivial).1 fun _ _ _ => trivial
+
+/-- **`forkE_spec` instantiated** on `toyA` at the unit cost table (`TA = 5`): the extractor's
+`ProbTriple` against the uniform tape, with all of `forkE_spec`'s hypotheses discharged. -/
+theorem toyA_forkE_spec :
+    ProbTriple tapeSpec uniformImpl CostModel.unit
+      (fun s _ => True ∧ ∀ b < 2, s.caps b = 0 ∧ s.bufs b = #[]) (forkE 4 2 5 toyA)
+      (fun _ _ => True) (forkTime (w := 8) CostModel.unit 4 2 5) (2 * 5 + 0 + 0)
+      (2 * 5 + max 0 0 + max 0 0) :=
+  forkE_spec CostModel.unit (by norm_num) (by decide) (by decide)
+    (toyA_contract CostModel.unit) (fun _ _ _ h => h) (fun _ _ _ h => h)
 
 /-! ## The fork answer is fresh: an exact probability -/
 
@@ -1279,9 +1335,21 @@ theorem toyA_fork_collision (C : CostModel) :
   rw [forkE_dist C (k := 1) (by norm_num) (by norm_num) (by decide) (by decide)
     (fun b _ => ⟨rfl, rfl⟩) (fun v s => ind (v = s.regs 0))
     (fun v s s' h => by simp only; rw [h.1 0 (by simp [Footprint.above])])]
-  simp only [toyA, wp, wpT_seq, seqOut, wpT_bin, wpT_coin, wpT_hash, logIdeal_callExp,
-    replayImpl_callExp_coin, replayImpl_callExp_hash]
-  simp [replayOf, BinOp.eval, BitVec.xor_right_inj]
+  -- Staged: one `simp only` with all of these lemmas takes about 20s, the stages about 4s.
+  simp only [toyA, wp]
+  simp only [wpT_seq]
+  simp only [seqOut]
+  simp only [wpT_bin, wpT_coin, wpT_hash]
+  simp only [logIdeal_callExp, replayImpl_callExp_coin, replayImpl_callExp_hash]
+  simp only [List.length_nil, Nat.ofNat_pos, ↓reduceIte, Nat.reducePow, Nat.cast_ofNat,
+    List.nil_append, ne_eq, reduceCtorEq, not_false_eq_true, Function.update_of_ne,
+    Function.update_self, List.length_cons, zero_add, Nat.one_lt_ofNat, List.cons_append,
+    Nat.reduceAdd, Nat.reduceLT, replayOf, BitVec.ofNat_eq_ofNat, List.headD_eq_head?_getD,
+    Function.update_idem, List.map_cons, List.head?_cons, Option.getD_some, List.map_nil,
+    Order.lt_one_iff, Nat.lt_add_one, lt_self_iff_false, setRegs_cons, setRegs_nil_right,
+    BinOp.eval, OfNat.ofNat_eq_ofNat, Nat.reduceEqDiff, regs_setReg_ne, regs_setReg_self,
+    List.getD_eq_getElem?_getD, getElem?_pos, List.getElem_cons_zero, List.getElem_cons_succ,
+    BitVec.xor_right_inj, Finset.sum_const, Finset.card_univ, Word.card, nsmul_eq_mul]
   have hsum : ∀ x : Word 8, ∑ y : Word 8, (256 : ℝ≥0∞)⁻¹ * ind (x = y) = 256⁻¹ := fun x => by
     simp [ind]
   have hone : ∑ _x : Word 8, (256 : ℝ≥0∞)⁻¹ = 1 := by simpa using Word.sum_uniform (w := 8)

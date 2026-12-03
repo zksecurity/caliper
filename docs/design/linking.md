@@ -16,8 +16,9 @@ It assumes the migrated core (D1, D2, D4):
 Every name below lives in `namespace Caliper`.
 
 It synthesizes the two panel designs `oracle-design/panel2/L1-macro` and `L2-abi`. Both
-sketches compile against the `CaliperOracle` prototype at `HEAD`, L1 with 5 planned
-`sorry`s and L2 with 4. From L1 it takes:
+sketches compiled against the `CaliperOracle` prototype (since folded into Caliper's core,
+and no longer a library), L1 with 5 planned `sorry`s and L2 with 4. Names in §7–§8 that are
+marked deferred or sketched are plans, not declarations of the code. From L1 it takes:
 - the syntax;
 - the separation discipline;
 - the run-level simulation (proved in its sketch);

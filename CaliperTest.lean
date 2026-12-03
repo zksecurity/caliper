@@ -14,8 +14,9 @@ the other libraries).
   with expected values computed by the reference interpreter. Run it with
   `lake env lean --run CaliperTest/Export.lean`.
 * `CaliperTest/Axioms.lean`: the axiom audit. It prints the axioms of the headline
-  theorems and fails the build if any theorem of the `Caliper` or `CaliperExamples` libraries
-  depends on an axiom beyond `propext`, `Classical.choice` and `Quot.sound`.
+  theorems and fails the build if any theorem or definition of the `Caliper` or
+  `CaliperExamples` libraries depends on an axiom beyond `propext`, `Classical.choice` and
+  `Quot.sound`, or if those libraries declare an `axiom`.
 
 The vectors are executed by `tests/run_unicorn.py` on the Unicorn emulator, which
 checks results and reports the per-program lowering constant `c` = RV64 instructions

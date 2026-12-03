@@ -6,7 +6,7 @@ import Caliper.Liveness
 /-!
 # Replaying computations against fixed word tapes
 
-These examples are compiled by `lake build Examples`, including in CI. A tape draw is
+These examples are compiled by `lake build CaliperExamples`, including in CI. A tape draw is
 a call to the tape port (`Stmt.rand`), and a fixed tape is the deterministic
 implementation `tapeD tape`, whose hidden state is the cursor: `run tapeSpec C
 (tapeD tape) fuel c s pos` runs `c` from cursor `pos` and returns the final cursor next

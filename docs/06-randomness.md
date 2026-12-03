@@ -129,5 +129,6 @@ Two bridges of the old layer have no counterpart and were removed deliberately:
 - `ProbTriple.of_forall_triple` (a fixed-tape triple for every tape gives a probabilistic triple). Fixed-tape reasoning now enters `ProbTriple` through `ProbTriple.of_tripleD` against a Dirac world, and uniform-world triples are proved natively with the draw rule `ProbTriple.rand`, the query rule and the loop rules.
 - `ProbTriple.of_countable_cases` (countably many terminating cases whose masses sum to one). Its role is taken by the exact `wp` laws: `wpT_seq`, `wp_while`, and the truncation law `wp_whileNZ_eq_iSup`, as in `retryZero_timeProb`.
 
-There is no longer a cross-check between the transcript-sum semantics and an independent measure semantics: the transcript sum is the semantics.
+Inside Caliper there is no longer a cross-check between the transcript-sum semantics and an independent measure semantics: the transcript sum is the semantics.
+The independent operational check is in the separate package [bridges/vcvio](../bridges/vcvio/README.md): `adequacy` and `adequacy_evalDist` prove that the clocked `wpT` is the supremum over fuel of the law of a free-monad denotation of the program run under VCVio's `simulateQ`.
 Its laws (Kraft, exact sequencing, the query law) are proved once, and the interpreter certifies concrete runs (`wpT_of_run_cert`).

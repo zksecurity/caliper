@@ -37,8 +37,9 @@ cd bridges/vcvio
 LEAN_NUM_THREADS=4 lake build      # CaliperVCVio and the axiom audit CaliperVCVioTest
 ```
 
-The build prints two `#eval` results of the worked example (Caliper code run inside VCVio
-against VCVio's random oracle) and the axiom audit.
+The build checks the deterministic parts of four runs of Caliper code inside VCVio against
+VCVio's random oracle with `#guard_msgs` (two from the worked example `Example`, two from
+`CaliperVCVioExamples/RandomOracle`), prints their random parts, and runs the axiom audit.
 
 ## Layout
 
@@ -57,14 +58,14 @@ against VCVio's random oracle) and the axiom audit.
 | `Fork` | instances for the fork lemmas, `seededForkRaw`, `wp_seededFork_le_seededForkRaw`, `ForkAdequacy` (a named proposition, not proved) |
 | `Example` | the worked example |
 | `CaliperVCVioExamples/RandomOracle` | A Caliper program against VCVio's `randomOracle`: the one-call law `roImpl_apply`, the query rule `ro_query`, `prog_consistent` (same pair twice, equal answers a.s.), `collide_prob` (distinct fresh pairs collide with probability exactly `2^-w`), their VCVio forms `prog_consistent_pr`/`collide_prob_pr`, reuse next to a second oracle (`prog_consistent_game`), and runs |
-| `CaliperVCVioExamples/Collision` | Collision resistance from time alone, for any Caliper program against the random oracle: `clock_coll_le` (finishing within time `B` with a collision in the table has probability at most `B(B-1)/2^(w+1)`, a joint event), worst-case (`coll_le_of_time`) and expected-time (`coll_le_of_probTriple`, Markov) forms, and the collision-finding game (`game_le_of_time`, `game_le_of_probTriple`). No query bound is assumed |
-| `CaliperVCVioTest/Axioms` | `#print axioms` of the headline theorems, and a scan of every bridge theorem |
+| `CaliperVCVioExamples/Collision` | Collision resistance from time alone, for any Caliper program whose only oracle is the random oracle (`Stmt Unit w`, from any initial state, under any cost model; coins can be supplied in the initial state, a tape port next to the oracle is out of scope): `clock_coll_le` (finishing within time `B` with a collision in the table has probability at most `B(B-1)/2^(w+1)`, a joint event), worst-case (`coll_le_of_time`) and expected-time (`coll_le_of_probTriple`, Markov) forms, and the collision-finding game (`game_le_of_time`, `game_le_of_probTriple`). No query bound is assumed |
+| `CaliperVCVioTest/Axioms` | `#print axioms` of the headline theorems, and a scan of every theorem and definition of the bridge and its examples |
 
 ## What is proved
 
 Everything below is proved, and uses only `propext`, `Classical.choice` and `Quot.sound`
-(checked by `CaliperVCVioTest/Axioms.lean`, which scans all 368 theorems and 195 definitions of
-the bridge).
+(checked by `CaliperVCVioTest/Axioms.lean`, which scans every theorem and definition of the
+bridge and its examples and prints the counts; CI builds it with `--wfail`).
 
 **Adequacy** (`Adequacy.lean`, `EvalDist.lean`), for every implementation (arbitrary PMF,
 stateful, aborting):
@@ -117,13 +118,19 @@ no per-port prices:
   makes at most `K` calls to port `o` (Caliper's exact count `queries o τ`), every path of the
   denotation, successful or failing, makes at most `K` calls to `o`: VCVio's per-oracle budget
   `IsQueryBoundP (·.1 = o) K`.
-- `WordIface.decode_denote_isTotalQueryBound`: the typed VCVio adversary inherits the bound.
+- `WordIface.typed_denote_isTotalQueryBound`, `WordIface.decode_denote_isTotalQueryBound`: the
+  typed VCVio adversary inherits the bound. `WordIface.adequacy_typed` gives the law of the same
+  typed computation `W.typed (denote …)` under the typed handler, so a VCVio reduction gets the
+  query bound and the probability statement on one computation. Per-port bounds exist at word
+  level only (`denote_isQueryBoundP_port`); there is no typed per-index bound yet.
 
 **Typed oracles, lifting, sums** (`Word.lean`, `Lift.lean`): `WordIface.simulateQ_impl` (the
 commuting square), `denote_mapO` (`Stmt.mapO` is `liftComp` along a lawful `SubSpec`),
 `ofHandler_sumWords` (`Impl.sum` is `parallelStateT`), `Embed.toRaw_step`, `WordIface.sum`,
-`toImpl_liftOpt_lossless`, `ofHandler'_lossless`, `ofHandler_support` (Caliper answer support is
-VCVio support). Word interfaces are inhabited: `WordIface.single` from two `Codec`s, and
+`toImpl_liftOpt_lossless`, `ofHandler'_lossless`, `ofHandler_support` (a positive-probability
+Caliper answer lies in VCVio's support: Caliper answer support ⊆ VCVio support). `parse` need
+not be canonical; a word-level event about distinct inputs needs a canonical parser (see
+`Word.lean`); the shipped codecs are bijective. Word interfaces are inhabited: `WordIface.single` from two `Codec`s, and
 `Example.gameW := compW.sum counterW`.
 
 **The tape** (`Tape.lean`): `toPMF ($ᵗ BitVec w) = uniformPMF w`; on well-formed calls
@@ -153,7 +160,8 @@ VCVio query bound. A user counter oracle next to the random oracle: `world_eq`
 ## What is stated but not proved
 
 - `ForkAdequacy` (`Fork.lean`) is a `Prop`, not a theorem, so nothing in the bridge rests on it
-  and the axiom audit has no exceptions. It says that the two-stage rewinding experiment whose
+  and the axiom audit has no exceptions. It says that, under its side conditions
+  `ForkAdequacy.Hyps` (a premise of the `Prop`), the two-stage rewinding experiment whose
   law Caliper's extractor has (`CaliperExamples.Rewind.forkE_dist`) equals the `𝒟`-expectation
   of VCVio's unfiltered seeded fork (`seededForkRaw`) of the adversary's clocked denotation, for
   interfaces whose ports take no argument words and answer one word (the relay pattern). The
@@ -165,7 +173,10 @@ VCVio query bound. A user counter oracle next to the random oracle: `world_eq`
   same observable. Transferring VCVio's forking lower bound (`le_prEvent_isSome_seededFork_sq`,
   about `isSome` of the filtered fork) to the Caliper experiment needs, besides a proof of
   `ForkAdequacy`, a classifier that returns `none` on a failed denotation, so that an accepted
-  pair has two successful runs.
+  pair has two successful runs. With the observable `forkObs 1` the chain bounds only the
+  probability that both runs succeed: the observable sees final outcomes, not transcripts, so a
+  bound carrying forking information needs an adversary that records the fork-port answer in its
+  final state (the relay pattern) and a lemma tying that value to the seed.
 
 ## Notes and risks
 

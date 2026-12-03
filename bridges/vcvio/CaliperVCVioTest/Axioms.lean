@@ -12,8 +12,9 @@ Built by `lake build` (the `CaliperVCVioTest` library is a default target); alon
 1. `#print axioms` for the headline theorems of every module. The expected answer is a subset
    of `[propext, Classical.choice, Quot.sound]`.
 2. `#audit_bridge_axioms` scans **every** theorem and definition declared in a
-   `CaliperVCVio.*` or `CaliperVCVioExamples.*` module (the bridge and its examples). It reports how many it checked and logs an error (failing the
-   build) if any of them depends on an axiom outside the standard three. There are no
+   `CaliperVCVio.*` or `CaliperVCVioExamples.*` module (the bridge and its examples). It
+   reports how many it checked and logs an error (failing the build) if any of them depends on
+   an axiom outside the standard three, or if those modules declare an `axiom`. There are no
    exceptions: the one unproved statement, `ForkAdequacy`, is a `Prop`, not a theorem.
 -/
 
@@ -33,6 +34,9 @@ elab "#audit_bridge_axioms" : command => do
     let some idx := env.getModuleIdxFor? name | continue
     let mod := env.header.moduleNames[idx.toNat]!
     unless (`CaliperVCVio).isPrefixOf mod || (`CaliperVCVioExamples).isPrefixOf mod do continue
+    if ci matches .axiomInfo _ then
+      bad := bad.push (name, #[name])
+      continue
     let isThm := ci matches .thmInfo _
     unless isThm || ci matches .defnInfo _ || ci matches .opaqueInfo _ do continue
     if isThm then checked := checked + 1 else checkedDefs := checkedDefs + 1
@@ -44,8 +48,8 @@ elab "#audit_bridge_axioms" : command => do
     logInfo m!"checked {checked} theorems and {checkedDefs} definitions in {modules.size} \
       CaliperVCVio/CaliperVCVioExamples modules: all depend only on propext, Classical.choice, Quot.sound"
   else
-    logError m!"checked {checked} theorems in {modules.size} modules; non-standard axioms \
-      in: {bad.toList}"
+    logError m!"checked {checked} theorems and {checkedDefs} definitions in {modules.size} \
+      modules; non-standard axioms in: {bad.toList}"
 
 end CaliperVCVio.Test
 
@@ -99,6 +103,9 @@ open Caliper CaliperVCVio
 #print axioms WordIface.simulateQ_impl
 #print axioms WordIface.decode_isTotalQueryBound
 #print axioms WordIface.decode_denote_isTotalQueryBound
+#print axioms WordIface.typed_denote_isTotalQueryBound
+#print axioms WordIface.runVCV_impl
+#print axioms WordIface.adequacy_typed
 #print axioms WordIface.toImpl_liftOpt_lossless
 #print axioms Codec.enc_injective
 -- Lift

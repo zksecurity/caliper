@@ -23,7 +23,7 @@ used in two proofs about the same Caliper program `prog` (hash the same pair twi
 
 A second, user-written stateful oracle (a counter) is put next to the random oracle with
 `sumWords`; on the Caliper side the pair is `Impl.sum` (`world_eq`), and the composite game
-runs inside VCVio (`#eval`).
+runs inside VCVio (`#eval`, its deterministic parts checked with `#guard_msgs`).
 -/
 
 open OracleSpec OracleComp MeasureTheory
@@ -210,8 +210,14 @@ def gameOut (B : ℕ) : ProbComp (Option (Word 8 × ℕ)) :=
     | _ => none) <$> gameVCV (w := 8) B
 
 -- Caliper code executed inside VCVio, against VCVio's random oracle: `some (h, 9)` with a
--- uniformly random `h` when the clock allows the three calls, `none` when it does not.
-#eval (gameOut 3).runIO
+-- uniformly random `h` when the clock allows the three calls, `none` when it does not. The
+-- deterministic parts are checked; the random hash is printed.
+/-- info: none -/
+#guard_msgs in
 #eval (gameOut 2).runIO
+/-- info: some 9 -/
+#guard_msgs in
+#eval (Option.map Prod.snd <$> gameOut 3).runIO
+#eval (gameOut 3).runIO
 
 end CaliperVCVio.Example

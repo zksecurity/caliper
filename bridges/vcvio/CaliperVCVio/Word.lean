@@ -1,4 +1,5 @@
 import CaliperVCVio.Bounds
+import CaliperVCVio.EvalDist
 
 /-!
 # The word interface of a typed oracle
@@ -6,21 +7,36 @@ import CaliperVCVio.Bounds
 A user's oracle is a typed VCVio spec `spec : OracleSpec τ` with a handler (VCVio's own
 `randomOracle`, `cachingOracle`, a signing oracle, or a user `QueryImpl`). Caliper sees
 fixed-arity words. The bridge object between the two is a **word interface**
-`WordIface spec S w`: queries are encoded injectively and parsed back (a malformed word query,
-e.g. a non-canonical point encoding, parses to `none` and aborts), answers are encoded
-injectively. The encoding is the one proof obligation the user discharges per oracle; with
-`Codec`s it is `dec_enc`.
+`WordIface spec S w`: queries are encoded injectively (`parse_arg`: `parse` inverts the
+encoding) and answers are encoded injectively. The encoding is the one proof obligation the
+user discharges per oracle; with `Codec`s it is `dec_enc`.
+
+`parse` is the user's parser, and a word query it rejects (`none`) aborts the call. The
+structure does not force it to be canonical: a lenient parser may map several word queries to
+one typed query, and the word-level oracle is then `q ↦ ans (h (parse q))`. Typed statements
+(`simulateQ_impl`, `decode`) are exact either way. A word-level event about input distinctness
+(two different argument words, equal answers) means a typed collision only for a canonical
+parser, `parse q = some t → q = ⟨port t, arg t⟩` (for a `Codec`, `dec v = some a → v = enc a`).
+The shipped codecs (`pairCodec`, `wordCodec`, `unitCodec`, hence `compW` and `counterW`) are
+bijective, so they are canonical.
 
 * `W.impl h`: the typed handler at word level; `W.toImpl h`: the Caliper `Impl` (one oracle
   definition, the user's VCVio handler).
-* `W.toTyped`, `W.decode`: a Caliper program's word-level denotation read as a typed VCVio
-  computation. `decode` preserves total query bounds (`decode_isTotalQueryBound`).
+* `W.toTyped`, `W.typed`, `W.decode`: a Caliper program's word-level denotation read as a
+  typed VCVio computation (`typed` keeps parse failures and program failures apart, `decode`
+  merges them). Both preserve total query bounds (`typed_denote_isTotalQueryBound`,
+  `decode_isTotalQueryBound`).
+* `adequacy_typed`: **the typed adversary and its law.** Caliper's clocked `wpT` against
+  `W.toImpl h` is the supremum over fuel of the law of the typed computation
+  `W.typed (denote …)` simulated against the typed handler `h`, and that computation makes at
+  most `B` typed queries: the query bound and the probability statement are about the same
+  typed VCVio computation.
 * `simulateQ_impl`: **the commuting square.** Simulating a word-level computation against the
   encoded oracle is simulating its typed decoding against the typed oracle.
 * `WordIface.sum`: word interfaces of two oracles side by side, on the sum interface.
 -/
 
-open OracleSpec OracleComp
+open OracleSpec OracleComp MeasureTheory
 open scoped ENNReal
 
 namespace CaliperVCVio
@@ -35,7 +51,8 @@ structure WordIface {τ : Type} (spec : OracleSpec τ) (S : OSpec ι) (w : ℕ) 
   port : τ → ι
   /-- Encode a typed query as the port's argument words. -/
   arg : (t : τ) → Vec w (S.dom (port t))
-  /-- Parse a word query; `none` = malformed, the call aborts. -/
+  /-- Parse a word query; `none` = rejected, the call aborts. Not required to be canonical
+  (see the module docstring). -/
   parse : S.Q w → Option τ
   parse_arg : ∀ t, parse ⟨port t, arg t⟩ = some t
   port_parse : ∀ q t, parse q = some t → port t = q.1
@@ -168,11 +185,48 @@ theorem decode_denote_isTotalQueryBound (W : WordIface spec S w) (C : CostModel)
     IsTotalQueryBound (W.decode (denote S C n B c s)).run B :=
   W.decode_isTotalQueryBound (denote_isTotalQueryBound n B c s)
 
+/-- **A word-level computation as a typed one**: each word query parsed and asked of the typed
+oracle. The outer `Option` is a parse failure, the inner one the computation's own failure. -/
+abbrev typed (W : WordIface spec S w) {α : Type} (mx : Den S w α) :
+    OracleComp spec (Option (Option α)) :=
+  (simulateQ W.toTyped mx.run).run
+
+/-- **A Caliper program's typed computation makes at most `B` typed queries** on every path. -/
+theorem typed_denote_isTotalQueryBound (W : WordIface spec S w) (C : CostModel) (n B : ℕ)
+    (c : Stmt ι w) (s : State w) :
+    IsTotalQueryBound (W.typed (denote S C n B c s)) B :=
+  W.toTyped_isTotalQueryBound (denote_isTotalQueryBound n B c s)
+
+/-- Running a word-level computation against the encoded oracle is running its typed
+computation against the typed oracle, failures merged. -/
+theorem runVCV_impl (W : WordIface spec S w) (h : QueryImpl spec (StateT σ (OptionT ProbComp)))
+    {α : Type} (mx : Den S w α) (σ₀ : σ) :
+    runVCV S (W.impl h) mx σ₀ =
+      ((simulateQ h (W.typed mx) >>= fun o => o.elim failure pure).run σ₀).run := by
+  unfold runVCV
+  rw [W.simulateQ_impl]
+
+/-- **Adequacy for a typed oracle.** Caliper's clocked expectation of a program against the
+typed oracle `W.toImpl h` is the supremum over fuel of the law of the typed computation
+`W.typed (denote …)` (at most `B` typed queries, `typed_denote_isTotalQueryBound`) simulated
+against the typed handler `h`. -/
+theorem adequacy_typed (W : WordIface spec S w) (C : CostModel)
+    [MeasurableSpace (Option (Option (Res ι w) × σ))]
+    [DiscreteMeasurableSpace (Option (Option (Res ι w) × σ))]
+    (h : QueryImpl spec (StateT σ (OptionT ProbComp))) (B : ℕ) (c : Stmt ι w) (s : State w)
+    (σ₀ : σ) (f : Transcript ι w → Outcome w → σ → ℝ≥0∞) :
+    wpT S (W.toImpl h) C c s σ₀ (fun τ r σ' => ind (r.2.1 ≤ B) * f τ r σ') =
+      ⨆ n, ∫⁻ x, obs f x ∂𝒟[((simulateQ h (W.typed (denote S C n B c s)) >>= fun o =>
+        o.elim failure pure).run σ₀).run] := by
+  rw [toImpl, adequacy_evalDist]
+  simp only [runVCV_impl]
+
 end WordIface
 
 /-! ## Codecs -/
 
-/-- A word codec: an injective encoding into `n` words with a parser. -/
+/-- A word codec: an injective encoding into `n` words with a parser. The parser inverts the
+encoding (`dec_enc`) but need not reject non-canonical words (see the module docstring). -/
 structure Codec (α : Type) (w n : ℕ) where
   enc : α → Vec w n
   dec : Vec w n → Option α

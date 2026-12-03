@@ -341,7 +341,7 @@ The pieces are:
 ### Worked example: a rewinding extractor
 
 [CaliperExamples/Rewind.lean](../CaliperExamples/Rewind.lean) runs **arbitrary adversary code** `A : Stmt AdvIdx w`, known only through its contract and the static discipline, inside the forking extractor `forkE`: a Caliper program over the tape that runs `A` with a logging handler, rewinds (restores `A`'s registers, frees its buffers), and runs `A` again with a replaying handler.
-The replay returns the logged coins and every logged hash answer except the last; the last hash query and everything after it are answered freshly from the tape.
+The replay returns the logged coins by position, before and after the fork point, while the coin log lasts, then fresh coins; it returns every logged hash answer except the last, and the last logged hash query (the fork point) and every later hash query are answered freshly from the tape.
 
 The contract ([Link.lean](../Caliper/Link.lean)) is worst-case resources over every answer plus almost-sure termination against every lossless oracle:
 
@@ -369,17 +369,18 @@ theorem forkE_dist (C : CostModel) {nR nB TA k : ℕ} (hnR : 0 < nR) (hTA : TA +
 The results are:
 
 - `logH_implements`, `replayH_implements`: the two handlers implement `logIdeal TA` and `replayImpl`.
-- `forkE_bound` and `forkE_spec`: worst-case time `forkTime`, linear in `A`'s time bound, and the extractor's `ProbTriple` against the uniform tape, from `ProbTriple.subst` applied to both runs.
+- `forkE_bound` and `forkE_spec`: worst-case time `forkTime`, linear in `A`'s time bound, and the extractor's `ProbTriple` against the uniform tape, from `ProbTriple.subst` applied to both runs. `toyA_contract` shows the contract is satisfiable (by the toy adversary below), and `toyA_forkE_spec` instantiates `forkE_spec` on it.
 - `forkE_dist`, **the law of the extractor**: for every observable of the first run's output and the final state (blind to the extractor's footprint), the extractor's expectation equals the two-stage experiment, `A` against `logIdeal TA`, then `A` again from the same start against `replayImpl` started at the first run's log. It is an equality, from two applications of `Implements.coupled`.
-- `toyA_fork_collision`: on a toy adversary whose output is `H(c) ⊕ H(input)` with the input hashed last, the two outputs agree with probability exactly `2^-8`. The extractor `noForkE` that runs `A` once and copies its output gets probability one (`noForkE_toyA_agree`), so this separates `forkE` from non-rewinding code.
+- `toyA_fork_collision`: on a toy adversary whose output is `H(c) ⊕ H(input)` with the input hashed last, the two outputs agree with probability exactly `2^-8`. The extractor `noForkE` that runs `A` once and copies its output gets probability one (`noForkE_toyA_agree`), so `forkE`'s law differs from that of this copy-once extractor. The statistic alone does not separate rewinding from non-rewinding code (two fresh tape draws also agree with probability `2^-8`); the statement that the second run is a fork with a fresh answer at the fork point is `forkE_dist`.
 - `forkE_runs`, `forkE_forks`: support facts. Every terminating run consists of two runs of `A` from the same start, and for every hash query of the first run the second asks the same question after the same prefix. They also hold for a non-rewinding extractor; the distributional content is `forkE_dist`.
 
-Restrictions of the example: the `hash` port is a fresh-answer port (the general forking lemma's answer sequence, stateless and not argument-consistent), not a random oracle; the fork point is the last hash query, not an index chosen by the adversary; and the adversary's buffers must be unallocated at the start, since the rewind frees them rather than restoring their contents.
+Restrictions of the example: the `hash` port is a fresh-answer port (the general forking lemma's answer sequence, stateless and not argument-consistent), not a random oracle; the fork point is the last hash query, not an index chosen by the adversary; the adversary's buffers must be unallocated at the start, since the rewind frees them rather than restoring their contents; the first run contributes a single word (register `0`, saved in `nR + 6`), its other registers are restored and its buffers freed, and the observable is blind to the extractor's logs, so a fork answer is visible only through what the adversary writes to register `0`; and `hTA : TA + 1 < 2 ^ w` keeps the replay cursors from wrapping, stated on the time bound `TA` in cost units because `TA` is also the log capacity, a sufficient condition (only the call count plus one must fit in a word) that is harmless at `w = 64`.
 
 ## What Is Proved
 
 No module of the `Caliper` and `CaliperExamples` libraries contains `sorry`.
-[CaliperTest/Axioms.lean](../CaliperTest/Axioms.lean), built by `lake build CaliperTest`, prints the axioms of the headline theorems of every module, and its `#audit_axioms` command scans every theorem declared in a `Caliper.*` or `CaliperExamples.*` module and fails the build if any depends on an axiom outside `propext`, `Classical.choice` and `Quot.sound` (`sorryAx` included).
+[CaliperTest/Axioms.lean](../CaliperTest/Axioms.lean), built by `lake build CaliperTest`, prints the axioms of the headline theorems of every module, and its `#audit_axioms` command scans every theorem and definition declared in a `Caliper.*` or `CaliperExamples.*` module and fails the build if any depends on an axiom outside `propext`, `Classical.choice` and `Quot.sound` (`sorryAx` included) or if those modules declare an `axiom`.
+CI builds it with `--wfail`, so a `sorry` warning fails the build too, and builds the bridge's audit the same way.
 
 Two results of the old tape layer were removed without a counterpart, deliberately; see [Randomness](06-randomness.md#what-the-migration-removed): `ProbTriple.of_forall_triple` (a fixed-tape triple for every tape gives a probabilistic triple) and `ProbTriple.of_countable_cases`.
 The old measure semantics and its adequacy theorems are gone with the measure: the transcript sum is the semantics.
@@ -426,4 +427,4 @@ The old measure semantics and its adequacy theorems are gone with the measure: t
 | [CaliperExamples/ROReuse.lean](../CaliperExamples/ROReuse.lean) | Reuse across oracle worlds: `game_spec`, its parametric and three-oracle variants |
 | [CaliperExamples/Linking.lean](../CaliperExamples/Linking.lean) | `ProbTriple.link` end to end through `Implements.sum_pass` |
 | [CaliperExamples/Rewind.lean](../CaliperExamples/Rewind.lean) | The forking extractor around arbitrary adversary code: bounds, spec, the law `forkE_dist`, `toyA_fork_collision` |
-| [CaliperTest/Axioms.lean](../CaliperTest/Axioms.lean) | Axiom audit of every theorem |
+| [CaliperTest/Axioms.lean](../CaliperTest/Axioms.lean) | Axiom audit of every theorem and definition |

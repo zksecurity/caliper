@@ -18,7 +18,7 @@ both `wp` and `wpT` observables are visible.
 
 `denote` is kept separate from Caliper's `run` (it is not a refactoring of `run` into a
 monadic interpreter); the two are related by `CaliperVCVio.walk_denote_iff`
-(`Adequacy.lean`).
+(`Walk.lean`).
 -/
 
 open OracleSpec OracleComp

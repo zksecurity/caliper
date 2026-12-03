@@ -18,7 +18,8 @@ from `CaliperVCVio.Example`). Nothing oracle-specific is in Caliper.
 4. **Reuse.** `prog_consistent_game` lifts the consistency proof into the world with a second,
    user-written oracle (a counter) by `ProbTriple.lift`, and `prog_consistent_game_vcvio`
    states it against the two-oracle VCVio handler.
-5. **Runs.** Both programs run inside VCVio with real randomness (`#eval`).
+5. **Runs.** Both programs run inside VCVio with real randomness; the deterministic parts of
+   the results are checked with `#guard_msgs`, the collision count is printed.
 -/
 
 open OracleSpec OracleComp
@@ -236,9 +237,15 @@ def equalOut {w : ℕ} (x : Option (Option (Res Unit w) × (CompSpec w).QueryCac
 /-- Inputs `(0, 0)` and `(1, 0)`: distinct pairs. -/
 def distinctInputs : State 4 := (State.init 4).setReg 5 1
 
--- `prog` hashes `(0, 0)` twice: equal in every one of 1000 runs.
+-- `prog` hashes `(0, 0)` twice: every one of 1000 runs finishes, with equal answers.
+/-- info: (1000, 1000) -/
+#guard_msgs in
 #eval countTrials 1000 (equalOut <$> runRO (w := 4) prog 4 2 (State.init 4) ∅)
--- `collide` hashes `(0, 0)` and `(1, 0)` into 4-bit words: about 1000/16 ≈ 62 collisions.
+-- `collide` hashes `(0, 0)` and `(1, 0)` into 4-bit words: every run finishes (checked), with
+-- about 1000/16 ≈ 62 collisions (printed).
+/-- info: 1000 -/
+#guard_msgs in
+#eval Prod.fst <$> countTrials 1000 (equalOut <$> runRO (w := 4) collide 4 2 distinctInputs ∅)
 #eval countTrials 1000 (equalOut <$> runRO (w := 4) collide 4 2 distinctInputs ∅)
 
 end CaliperVCVioExamples.RandomOracle

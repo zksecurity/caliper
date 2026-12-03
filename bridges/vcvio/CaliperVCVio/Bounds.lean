@@ -9,8 +9,10 @@ instruction, so along **every** path of the clock-`B` tree, successful or failin
 calls are made (`denote_isTotalQueryBound`). No Caliper theorem is needed and no hypothesis on
 the cost table: the bound holds for every `CostModel`.
 
-Caliper's time theorems then say how often the clock is hit: never under a worst-case bound
-(`denoteLaw_eq_wpT_of_time_le`), with probability at most `T/(B+1)` under an expected-time
+Caliper's time theorems then say how often the clock is hit: under a worst-case bound on
+terminating runs, never on a terminating run, so the clock-`B` law equals Caliper's `wpT`
+(`denoteLaw_eq_wpT_of_time_le`; runs that never terminate still hit the clock, with weight
+`0` on both sides), and with probability at most `T/(B+1)` under an expected-time
 `ProbTriple` (`ProbTriple.denote_success`). Per-port bounds are in `PortBounds.lean`.
 -/
 

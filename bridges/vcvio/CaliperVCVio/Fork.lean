@@ -6,8 +6,10 @@ import VCVio.CryptoFoundations.SeededFork
 # Fork adequacy: Caliper's rewinding experiment and VCVio's seeded fork
 
 Caliper's rewinding extractor `forkE` (`CaliperExamples/Rewind.lean`) is Caliper code over the tape
-that runs arbitrary adversary code `A` twice: logged, then replayed with the last answer of the
-fork port and everything after it re-answered freshly. Its law (`forkE_dist`, proved in
+that runs arbitrary adversary code `A` twice: logged, then replayed. In the replay the fork
+port's last logged answer (the fork point) and every later fork-port answer are fresh; every
+other port, the coins included, replays its log by position while it lasts, then goes fresh.
+Its law (`forkE_dist`, proved in
 Caliper) is a **two-stage experiment**: `A` against a fresh oracle with an answer log
 (`Impl.record`), then `A` again against a replaying oracle started from that log. VCVio's
 forking lemma is about `seededFork main qb js i cf` of an adversary `main : OracleComp spec α`.
@@ -191,9 +193,16 @@ def forkObs (f : Outcome w → Outcome w → ℝ≥0∞) : Option (Res ι w) × 
   | (some (_, r₁), some (_, r₂)) => f r₁ r₂
   | _ => 0
 
+/-- The side conditions of `ForkAdequacy`: a priced branch, every terminating run of `A`
+within time `TA`, and `js` listing every port once. -/
+def ForkAdequacy.Hyps (S : OSpec ι) (C : CostModel) (A : Stmt ι w) (s : State w) (TA : ℕ)
+    (js : List ι) : Prop :=
+  1 ≤ C.branch ∧ (∀ τ s' t d p, Exec S C A s τ s' t d p → t ≤ TA) ∧ (∀ o, o ∈ js) ∧ js.Nodup
+
 /-- **Fork adequacy, as a named proposition (not proved).** For adversary code `A` over an
-interface whose ports take no argument words and answer one word, with every terminating run
-taking time at most `TA`, the two-stage Caliper experiment (run `A` against fresh answers with a
+interface whose ports take no argument words and answer one word, under `ForkAdequacy.Hyps`
+(every terminating run takes time at most `TA`, a priced branch, `js` lists every port once), the
+two-stage Caliper experiment (run `A` against fresh answers with a
 capacity-`TA` log, then run `A` again from the same start against the replaying oracle forking
 at `fp`) has exactly the `𝒟`-expectation of VCVio's unfiltered seeded fork of `A`'s clocked
 denotation, with budget `TA` per index on all ports `js`, forking index `fp` at the last `fp`
@@ -208,11 +217,12 @@ result that needs it takes `ForkAdequacy …` as a hypothesis, and the hypothesi
 statement.
 
 Plan for a proof:
-1. Work on successful transcripts only. `hT` bounds terminating runs, not unfinished ones: a
+1. Work on successful transcripts only. The time bound of `Hyps` bounds terminating runs, not unfinished ones: a
    program that queries forever has no terminating run, so it meets `hT` even at `TA = 0`, and
    the capacity-`TA` recorder aborts on it. Both sides give such paths weight zero (`f` is read
    only on two successes, `forkObs` is `0` otherwise), so the plan never needs the recorder's
-   abort branch to have mass zero. On a terminating transcript, `Exec.length_le_time` and `hT`
+   abort branch to have mass zero. On a terminating transcript, `Exec.length_le_time` and the
+   time bound of `Hyps`
    keep every per-port count within `TA`, so `wpT_record` replaces the recorder by `freshImpl`
    and its log by the transcript's answers there.
 2. `adequacy_fuel` (proved) turns each stage, restricted to runs with time `≤ TA`, into the law
@@ -236,6 +246,13 @@ fork), agreeing with `lastAt fp` on successful runs. Then an accepted pair has t
 runs, so `isSome` is below `forkObs 1` on `seededFork`'s outcomes, and the chain
 `seededFork → seededForkRaw → ForkAdequacy` goes through.
 
+With `forkObs 1` that chain lower-bounds only the probability that both stages succeed. The
+observable sees final outcomes, not transcripts, so a bound that carries forking information
+(the fresh fork answer differs from the old one, both runs fork at the same index) needs an
+observable `f` with: on the support of `seededFork`, acceptance implies `forkObs f = 1`. That
+requires the adversary to record the fork-port answer it received in its final state (the relay
+pattern), and a per-adversary lemma tying the recorded value to the seed.
+
 **Scope.** Zero-argument, one-word ports only: VCVio's seeds and budgets are per input point,
 so a fork at "the last query of a port" is a fork at one VCVio index only for such ports. The
 example's `advSpec 0` qualifies. Its `toyA` (`CaliperExamples/Rewind.lean`) hashes a register,
@@ -245,15 +262,11 @@ def ForkAdequacy [DecidableEq ι] (S : OSpec ι) (hS : OneWordPorts S) (C : Cost
     (f : Outcome w → Outcome w → ℝ≥0∞)
     [MeasurableSpace (Option (Res ι w) × Option (Res ι w))]
     [DiscreteMeasurableSpace (Option (Res ι w) × Option (Res ι w))] : Prop :=
-  ∀ {n : ℕ}, A.depth + TA + 1 ≤ n →
+  ForkAdequacy.Hyps S C A s TA js → ∀ {n : ℕ}, A.depth + TA + 1 ≤ n →
     wp S (freshImpl.record (fun _ => TA)) C A s ((), fun _ => []) (fun r₁ L =>
         wp S (replayAt fp) C A s (ReplayLog.ofLog L.2) (fun r₂ _ => f r₁ r₂)) =
       ∫⁻ z, forkObs f z ∂𝒟[seededForkRaw (advMain S C n TA A s) (fun _ => TA)
         (js.map fun o => .inr (portQ S hS o)) (.inr (portQ S hS fp)) (lastAt fp)]
 
-/-- The side conditions under which `ForkAdequacy` is conjectured to hold. -/
-def ForkAdequacy.Hyps (S : OSpec ι) (C : CostModel) (A : Stmt ι w) (s : State w) (TA : ℕ)
-    (js : List ι) : Prop :=
-  1 ≤ C.branch ∧ (∀ τ s' t d p, Exec S C A s τ s' t d p → t ≤ TA) ∧ (∀ o, o ∈ js) ∧ js.Nodup
 
 end CaliperVCVio

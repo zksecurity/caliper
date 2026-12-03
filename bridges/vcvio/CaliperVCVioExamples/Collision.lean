@@ -4,18 +4,25 @@ import VCVio.OracleComp.QueryTracking.Birthday
 /-!
 # Finding a collision in the random oracle is hard, from time alone
 
-For **any** Caliper program `A` against VCVio's random oracle (`roImpl`, see `RandomOracle`),
-the probability that it finds a collision is bounded by its running time. No bound on its
-number of oracle calls is assumed anywhere: a call costs one time unit, so the time bounds the
-calls.
+For **any** Caliper program `A : Stmt Unit w` whose only oracle is VCVio's random oracle
+(`roImpl`, see `RandomOracle`), from any initial state `s`, under any cost model, the
+probability that it finds a collision is bounded by its running time. No bound on its number of
+oracle calls is assumed anywhere: a call costs one time unit, so the time bounds the calls.
+
+Scope: the random oracle is the program's only oracle, so its only randomness is the oracle's
+answers. Since every bound is uniform in `s`, an adversary's own coins can be supplied in `s`
+(averaging over them keeps the bound); an adversary that calls a tape port next to the random
+oracle (`Stmt (Unit ⊕ TapeOp) w`) is outside these statements, as is one with further oracles.
+VCVio's `ROMCRAdversary` has the same scope. The statements are Caliper `wp`s; `prEvent_success`
+turns them into VCVio `Pr` forms as in `RandomOracle.collide_prob_pr`.
 
 * `pColl_le_sum`: the birthday induction over a computation with at most `m` calls (VCVio's
   `prEvent_cacheCollision_run_le_sum_aux`, replayed for Caliper's PMF semantics, with VCVio's
   counting lemma `card_responses_creating_cacheCollision_le` for one fresh answer).
 * `clock_coll_le`: the probability that `A` finishes within time `B` *and* leaves a collision in
   the table (a joint event, not conditioned on finishing) is at most `B (B - 1) / 2^(w+1)`. The clocked denotation of `A` makes at
-  most `B` calls (`denote_isTotalQueryBound`), and adequacy (`denoteLaw_eq_clock`) turns it back
-  into Caliper's `wpT`.
+  most `B` calls (`denote_isTotalQueryBound`) at every fuel, and `adequacy` (the supremum over
+  fuel) turns it back into Caliper's `wpT`, for every cost model.
 * `coll_le_of_time`: time at most `T` on every terminating execution gives `T (T - 1) / 2^(w+1)`.
 * `coll_le_of_expected`, `coll_le_of_probTriple`: time `T` summed over terminating outcomes
   (the expected running time, under a `ProbTriple`) gives `T / (B + 1) + B (B - 1) / 2^(w+1)` for
@@ -173,17 +180,18 @@ theorem not_coll_empty : ¬Coll (∅ : (CompSpec w).QueryCache) := by
   simp at h₁
 
 /-- **The birthday bound on the clock.** For **any** Caliper program `A` over the random
-oracle, the probability of *finishing within time `B` with a collision in the table* (a joint
+oracle alone, from any state, under any cost model, the probability of *finishing within time `B` with a collision in the table* (a joint
 event, not a probability conditioned on finishing) is at most `B (B - 1) / 2^(w+1)`. No query bound is assumed: each call costs one
 time unit, so the clock bounds the calls. -/
-theorem clock_coll_le (C : CostModel) (hbr : 1 ≤ C.branch) (A : Stmt Unit w) (s : State w)
+theorem clock_coll_le (C : CostModel) (A : Stmt Unit w) (s : State w)
     (B : ℕ) :
     wpT (onePort 2 1) roImpl C A s ∅ (fun _ r σ' => ind (r.2.1 ≤ B) * ind (Coll σ')) ≤
       ((B * (B - 1) : ℕ) : ℝ≥0∞) / (2 * N w) := by
   classical
-  rw [← denoteLaw_eq_clock hbr roImpl B A s ∅ (fun _ _ σ' => ind (Coll σ')) le_rfl]
-  calc denoteLaw (onePort 2 1) C roImpl (A.depth + B + 1) B A s ∅ (fun _ _ σ' => ind (Coll σ'))
-      ≤ pColl (denote (onePort 2 1) C (A.depth + B + 1) B A s).run ∅ := by
+  rw [adequacy roImpl B A s ∅ (fun _ _ σ' => ind (Coll σ'))]
+  refine iSup_le fun n => ?_
+  calc denoteLaw (onePort 2 1) C roImpl n B A s ∅ (fun _ _ σ' => ind (Coll σ'))
+      ≤ pColl (denote (onePort 2 1) C n B A s).run ∅ := by
         unfold denoteLaw pColl PMF.expect
         refine tsum_le_tsum fun x => mul_le_mul_right ?_ _
         rcases x with _ | ⟨_ | ⟨τ, r⟩, σ'⟩
@@ -200,11 +208,11 @@ theorem clock_coll_le (C : CostModel) (hbr : 1 ≤ C.branch) (A : Stmt Unit w) (
 /-- **Worst-case time.** If every terminating execution of `A` takes time at most `T` (whatever
 the oracle answers), the probability of terminating with a collision in the table is at most
 `T (T - 1) / 2^(w+1)`. Runs that never finish contribute nothing to either side. -/
-theorem coll_le_of_time (C : CostModel) (hbr : 1 ≤ C.branch) (A : Stmt Unit w) (s : State w)
+theorem coll_le_of_time (C : CostModel) (A : Stmt Unit w) (s : State w)
     (T : ℕ) (hT : ∀ τ s' t d p, Exec (onePort 2 1) C A s τ s' t d p → t ≤ T) :
     wp (onePort 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ')) ≤
       ((T * (T - 1) : ℕ) : ℝ≥0∞) / (2 * N w) := by
-  refine le_of_eq_of_le (wpT_congr fun τ r σ' he => ?_) (clock_coll_le C hbr A s T)
+  refine le_of_eq_of_le (wpT_congr fun τ r σ' he => ?_) (clock_coll_le C A s T)
   show ind (Coll σ') = ind (r.2.1 ≤ T) * ind (Coll σ')
   rw [ind_true (hT _ _ _ _ _ he), one_mul]
 
@@ -213,7 +221,7 @@ collision in the table is at most `W / (B + 1) + B (B - 1) / 2^(w+1)`, where `W`
 summed over terminating outcomes (`wp` of the time). Nothing about the number of calls, or
 about the worst case, is assumed. Under a `ProbTriple` (almost-sure termination) `W` is the
 ordinary expected running time (`coll_le_of_probTriple`). -/
-theorem coll_le_of_expected (C : CostModel) (hbr : 1 ≤ C.branch) (A : Stmt Unit w)
+theorem coll_le_of_expected (C : CostModel) (A : Stmt Unit w)
     (s : State w) (B : ℕ) :
     wp (onePort 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ')) ≤
       ((B + 1 : ℕ) : ℝ≥0∞)⁻¹ * wp (onePort 2 1) roImpl C A s ∅ (fun r _ => (r.2.1 : ℝ≥0∞)) +
@@ -227,16 +235,16 @@ theorem coll_le_of_expected (C : CostModel) (hbr : 1 ≤ C.branch) (A : Stmt Uni
         · rw [ind_true h, one_mul]; exact le_add_self
         · rw [ind_true (not_le.mp h)]; exact (ind_le_one _).trans le_self_add
     _ = _ := wp_add _ _
-    _ ≤ _ := add_le_add (wp_clockout_le roImpl A s ∅ B) (clock_coll_le C hbr A s B)
+    _ ≤ _ := add_le_add (wp_clockout_le roImpl A s ∅ B) (clock_coll_le C A s B)
 
 /-- With a `ProbTriple` for `A` (expected time `T`): collision probability at most
 `T / (B + 1) + B (B - 1) / 2^(w+1)` for every `B`. -/
-theorem coll_le_of_probTriple (C : CostModel) (hbr : 1 ≤ C.branch) {A : Stmt Unit w}
+theorem coll_le_of_probTriple (C : CostModel) {A : Stmt Unit w}
     {P Q : State w → (CompSpec w).QueryCache → Prop} {T : ℝ≥0∞} {D M : ℤ}
     (hA : ProbTriple (onePort 2 1) roImpl C P A Q T D M) {s : State w} (hs : P s ∅) (B : ℕ) :
     wp (onePort 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ')) ≤
       ((B + 1 : ℕ) : ℝ≥0∞)⁻¹ * T + ((B * (B - 1) : ℕ) : ℝ≥0∞) / (2 * N w) :=
-  (coll_le_of_expected C hbr A s B).trans (by gcongr; exact (hA s ∅ hs).2)
+  (coll_le_of_expected C A s B).trans (by gcongr; exact (hA s ∅ hs).2)
 
 /-! ## The collision-finding game -/
 
@@ -295,11 +303,11 @@ theorem wins_le_coll (C : CostModel) (A : Stmt Unit w) (s : State w) :
 /-- **Worst-case version.** If every terminating execution of `A` takes time at most `T`, it
 terminates having found a collision
 with probability at most `(T + 2)(T + 1) / 2^(w+1)`: no bound on its oracle calls is assumed. -/
-theorem game_le_of_time (C : CostModel) (hbr : 1 ≤ C.branch) (A : Stmt Unit w) (s : State w)
+theorem game_le_of_time (C : CostModel) (A : Stmt Unit w) (s : State w)
     (T : ℕ) (hT : ∀ τ s' t d p, Exec (onePort 2 1) C A s τ s' t d p → t ≤ T) :
     wp (onePort 2 1) roImpl C (game A) s ∅ (fun r _ => ind (Wins r.1)) ≤
       (((T + 2) * (T + 1) : ℕ) : ℝ≥0∞) / (2 * N w) := by
-  refine (wins_le_coll C A s).trans (coll_le_of_time C hbr _ s (T + 2) ?_)
+  refine (wins_le_coll C A s).trans (coll_le_of_time C _ s (T + 2) ?_)
   intro τ s' t d p he
   cases he with
   | seq h₁ h₂ =>
@@ -310,13 +318,13 @@ theorem game_le_of_time (C : CostModel) (hbr : 1 ≤ C.branch) (A : Stmt Unit w)
 
 /-- **Expected-time version.** If `A` has a `ProbTriple` with expected time `T`, it finds a
 collision with probability at most `(T + 2) / (B + 1) + B (B - 1) / 2^(w+1)`, for every `B`. -/
-theorem game_le_of_probTriple (C : CostModel) (hbr : 1 ≤ C.branch) {A : Stmt Unit w}
+theorem game_le_of_probTriple (C : CostModel) {A : Stmt Unit w}
     {P Q : State w → (CompSpec w).QueryCache → Prop} {T : ℝ≥0∞} {D M : ℤ}
     (hA : ProbTriple (onePort 2 1) roImpl C P A Q T D M) {s : State w} (hs : P s ∅) (B : ℕ) :
     wp (onePort 2 1) roImpl C (game A) s ∅ (fun r _ => ind (Wins r.1)) ≤
       ((B + 1 : ℕ) : ℝ≥0∞)⁻¹ * (T + 2) + ((B * (B - 1) : ℕ) : ℝ≥0∞) / (2 * N w) := by
   have hG := (hA.conseq (Q' := fun _ _ => True) (fun _ _ h => h) (fun _ _ _ => trivial)
     le_rfl le_rfl le_rfl).seq (check_spec C)
-  exact (wins_le_coll C A s).trans (coll_le_of_probTriple C hbr hG hs B)
+  exact (wins_le_coll C A s).trans (coll_le_of_probTriple C hG hs B)
 
 end CaliperVCVioExamples.Collision

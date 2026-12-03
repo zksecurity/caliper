@@ -10,40 +10,46 @@ runs it; build it alone with `lake build CaliperTest.Axioms`.
 Two checks:
 1. `#print axioms` for the headline theorems of every module. The expected answer is a
    subset of `[propext, Classical.choice, Quot.sound]`.
-2. `#audit_axioms`, which scans **every** theorem declared in a `Caliper.*` or
+2. `#audit_axioms`, which scans **every** theorem and definition declared in a `Caliper.*` or
    `CaliperExamples.*` module. It reports how many it checked and lists each one that depends on
-   an axiom outside the standard three (`sorryAx` included). It logs an error if any does,
-   so the build of this file fails on a regression.
+   an axiom outside the standard three (`sorryAx` included), and each `axiom` declared in those
+   modules. It logs an error if there is any, so the build of this file fails on a regression.
 -/
 
 namespace Caliper.Test
 
 open Lean Elab Command
 
-/-- Scan every theorem of the `Caliper` and `CaliperExamples` libraries for non-standard axioms. -/
+/-- Scan every theorem and definition of the `Caliper` and `CaliperExamples` libraries for
+non-standard axioms, and reject `axiom` declarations in them. -/
 elab "#audit_axioms" : command => do
   let env ← getEnv
   let std : List Name := [``propext, ``Classical.choice, ``Quot.sound]
   let libs : List Name := [`Caliper, `CaliperExamples]
   let mut checked : ℕ := 0
+  let mut checkedDefs : ℕ := 0
   let mut modules : Std.HashSet Name := {}
   let mut bad : Array (Name × Array Name) := #[]
   for (name, ci) in env.constants.map₁.toList do
     let some idx := env.getModuleIdxFor? name | continue
     let mod := env.header.moduleNames[idx.toNat]!
     unless libs.any (·.isPrefixOf mod) do continue
-    let .thmInfo _ := ci | continue
-    checked := checked + 1
+    if ci matches .axiomInfo _ then
+      bad := bad.push (name, #[name])
+      continue
+    let isThm := ci matches .thmInfo _
+    unless isThm || ci matches .defnInfo _ || ci matches .opaqueInfo _ do continue
+    if isThm then checked := checked + 1 else checkedDefs := checkedDefs + 1
     modules := modules.insert mod
     let axs ← liftCoreM (collectAxioms name)
     let extra := axs.filter (fun a => !std.contains a)
     unless extra.isEmpty do bad := bad.push (name, extra)
   if bad.isEmpty then
-    logInfo m!"checked {checked} theorems in {modules.size} Caliper/CaliperExamples modules: all \
-      depend only on propext, Classical.choice, Quot.sound"
+    logInfo m!"checked {checked} theorems and {checkedDefs} definitions in {modules.size} \
+      Caliper/CaliperExamples modules: all depend only on propext, Classical.choice, Quot.sound"
   else
-    logError m!"checked {checked} theorems in {modules.size} modules; non-standard axioms \
-      in: {bad.toList}"
+    logError m!"checked {checked} theorems and {checkedDefs} definitions in {modules.size} \
+      modules; non-standard axioms in: {bad.toList}"
 
 end Caliper.Test
 
@@ -229,6 +235,8 @@ open Caliper
 #print axioms CaliperExamples.Rewind.replayH_implements
 #print axioms CaliperExamples.Rewind.forkE_bound
 #print axioms CaliperExamples.Rewind.forkE_spec
+#print axioms CaliperExamples.Rewind.toyA_contract
+#print axioms CaliperExamples.Rewind.toyA_forkE_spec
 #print axioms CaliperExamples.Rewind.replay_fork_point
 #print axioms CaliperExamples.Rewind.forkE_forks
 #print axioms CaliperExamples.Rewind.forkE_dist

@@ -18,8 +18,9 @@ the layer for *writing* programs, a builder monad with
   guard *cost* is real emitted code, never a free side condition,
 * subroutines as plain Lean functions `... → Build ι w α`; calling one splices its
   code in with fresh temporaries, so caller and callee cannot clash on registers.
-* oracle calls (`Build.query`), whose answer registers are fresh and whose count is
-  read off the interface, so builder-emitted calls are well-shaped by construction.
+* oracle calls (`Build.query`), whose answer registers are fresh, distinct and as many as
+  the interface's answer arity. The argument count is the caller's to match: check
+  `WellArity` (decidable) on the built program, as `ProbTriple.subst`/`link` require.
   `Build.rand` is the tape draw for any port type with a tape (`HasTape`).
 
 The builder is generic in the port type `ι`, like the code it emits: deterministic
