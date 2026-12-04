@@ -198,6 +198,13 @@ open Caliper
 #print axioms ProbTriple.expected_length_le
 #print axioms ProbTriple.expected_queries_le
 
+-- Spec
+#print axioms wp_ind_and_eq_one
+#print axioms ProbTimeTriple.and_space
+#print axioms ProbTimeTriple.of_timeTriple
+#print axioms ProbSpaceTriple.of_spaceTriple
+#print axioms Spec.Holds.probTriple
+
 -- CaliperExamples/ROReuse
 #print axioms CaliperExamples.ROReuse.frame_unwritten
 #print axioms CaliperExamples.ROReuse.ghost

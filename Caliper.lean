@@ -18,3 +18,4 @@ import Caliper.W64
 import Caliper.Examples
 import Caliper.Liveness
 import Caliper.Corpus
+import Caliper.Spec
