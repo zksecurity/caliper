@@ -959,7 +959,8 @@ theorem midF_exec (C : CostModel) {nR nB TA : ℕ} {s₀ s : State w}
     simp
 
 /-- `logH` keeps the extractor's saved copies of the adversary's registers: the run-1
-invariant that needs no assumption on `TA` (`forkE_bound` holds for every `TA`). -/
+invariant that needs no assumption on `TA`, which is how `forkE_bound` holds for every `TA`
+(for `TA ≥ 2 ^ w` the logs are shorter than `TA`; see `forkE_bound`). -/
 theorem logH_safeSaved (C : CostModel) (nR nB k : ℕ) (s₀ : State w) :
     HandlerSafe tapeSpec C (advSpec k) (logH (w := w) nR nB) (Footprint.above nR nB)
       (fun s => ∀ i < nR, s.regs (nR + 7 + i) = s₀.regs i) (1 + C.memStore + C.bin .add) 0 :=
@@ -981,7 +982,14 @@ theorem logH_safeSaved (C : CostModel) (nR nB k : ℕ) (s₀ : State w) :
 
 /-- **The extractor's worst-case resources**, for every adversary within its worst-case
 contract: time `forkTime` (linear in `TA`), net memory `2·TA + 2·DA` (the two logs and two
-runs), peak `2·TA + max MA 0 + max DA 0`. -/
+runs), peak `2·TA + max MA 0 + max DA 0`.
+
+It assumes nothing on `TA`, and is informative only for `TA < 2 ^ w`. The log length is the
+word `BitVec.ofNat w TA`, so for `TA ≥ 2 ^ w` the logs have length `TA % 2 ^ w`, the
+extractor faults once a port makes more calls than that (even for an adversary meeting its
+contract), and the bound covers only the runs that still terminate. `forkE_spec` and
+`forkE_dist` assume `TA + 1 < 2 ^ w`, where every run of a contract-meeting adversary
+terminates. -/
 theorem forkE_bound (C : CostModel) {nR nB TA k : ℕ} {A : Stmt AdvIdx w} {P : State w → Prop} {DA MA : ℤ}
     (hc : A.Avoids (Footprint.above nR nB)) (hw : A.WellArity (advSpec k))
     (hB : A.Bound (advSpec k) C P TA DA MA)

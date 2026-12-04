@@ -19,7 +19,7 @@ The worked programs, in increasing order of interest:
    `simp` on syntactic footprints (`Writes`/`Touches`).
 6. `CountUp`/`Drain`: decoupled judgments via `TimeTriple`/`SpaceTriple`, a time
    bound proved without touching memory algebra, and a space bound for a loop whose
-   trip count admits no uniform time bound.
+   trip count admits no time bound below the word range.
 7. `ScopedSumSq`: register temporaries dying early. A sum of squares names 5
    registers, of which at most 2 are ever live at once. The dynamic profile is
    buffers-only, here (0, 0); the register footprint is the statically inferred peak
@@ -563,8 +563,8 @@ end SumTwo
 * `CountUp` proves a `SumBuf`-shaped loop bound as a `TimeTriple`: no net, no peak,
   no `max` profile algebra appears anywhere in the proof.
 * `Drain` counts a buffer's length down to zero. Its trip count is the *runtime* buffer
-  length, unbounded over the trivial precondition, so no uniform time bound exists
-  (`Drain.no_time_bound`), yet the space bound net 0 / peak 0 is provable
+  length (read as a word), so no time bound `T` with `T + 1 < 2 ^ w` holds over the
+  trivial precondition (`Drain.no_time_bound`), yet the space bound net 0 / peak 0 is provable
   independent of the trip count (`Drain.space_spec`).
 
 When both bounds do exist, determinism recombines separately proved judgments into a
@@ -646,7 +646,8 @@ namespace Drain
 i = b.len; while (i != 0) { i -= 1; }
 ```
 `r0` the counter, `r1` the flag, `r2` the constant 1. The trip count is the buffer's
-length, a *runtime* quantity with no static bound. -/
+length mod `2 ^ w` (`memLen` loads a word), a *runtime* quantity: no time bound below
+the word range holds for every start state (`no_time_bound`). -/
 def code (b : BufId) : Stmt ι w :=
   .memLen 0 b ;;
   .whileNZ (.mov 1 0) 1 (.imm 2 1 ;; .bin .sub 0 0 2)

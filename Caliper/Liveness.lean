@@ -260,8 +260,8 @@ theorem Stmt.regPeak_mono (c : Stmt ι w) :
 /-- The number of *register writes* at leaves: one per `imm`/`mov`/`un`/`bin`/`memLen`/
 `memLoad`, and one per answer register of a call, counted through all branches and
 loop bodies. Not an instruction count: memory-only instructions write no register
-and are not counted, which is what lets the straight-line corollary survive 0-cost
-instructions like the free `memResizeI _ 0`. -/
+and are not counted, which is what lets the straight-line corollary count only register-writing
+instructions; the free `memResizeI _ 0` writes none. -/
 def Stmt.writesTotal : Stmt ι w → ℕ
   | .seq c₁ c₂ => c₁.writesTotal + c₂.writesTotal
   | .query _ dsts _ => dsts.length
@@ -392,9 +392,8 @@ theorem Stmt.extraAnswers_eq_zero_of_queryFree {c : Stmt ι w} (h : c.QueryFree)
 /-- For straight-line code the register-write count is bounded by the unit-model
 static time plus the extra answers: every register-writing leaf (`imm`/`mov`/`un`/
 `bin`/`memLen`/`memLoad`) costs exactly 1 in `CostModel.unit`, a call costs 1 and
-writes `1 + (its extra answers)` registers at most, and every other leaf costs ≥ 0,
-including the 0-cost `memResizeI _ 0`, which writes no register and so is not
-counted. `Straight` excludes `ifNZ`/`whileNZ`/dynamic `memResize`, so no `max`/loop
+writes `1 + (its extra answers)` registers at most, and every other leaf costs ≥ 0
+and writes no register, so is not counted (the free `memResizeI _ 0` among them). `Straight` excludes `ifNZ`/`whileNZ`/dynamic `memResize`, so no `max`/loop
 shapes arise. -/
 theorem Stmt.Straight.writesTotal_le_staticTime_unit {c : Stmt ι w} (h : c.Straight) :
     c.writesTotal ≤ c.staticTime CostModel.unit + c.extraAnswers := by

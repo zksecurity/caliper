@@ -73,8 +73,9 @@ def Stmt.loopStep (g : Stmt ι w) (c : Reg) (b X : Stmt ι w) : Stmt ι w :=
   .seq g (.ifNZ c (.seq b X) .skip)
 
 /-- A statement with no terminating run from any state: resize buffer `0` to length zero,
-then load from it (`Exec.not_stuck`). It is the cutoff of a syntactic unrolling. -/
-def Stmt.stuck : Stmt ι w := .seq (.memResizeI 0 0) (.memLoad 0 0 0)
+then store into it (`Exec.not_stuck`); like the old push into an empty buffer it writes no
+register. It is the cutoff of a syntactic unrolling. -/
+def Stmt.stuck : Stmt ι w := .seq (.memResizeI 0 0) (.memStore 0 0 0)
 
 /-- The syntactic `n`-fold unrolling of `whileNZ g c b`: at most `n` guard evaluations,
 then `stuck`. -/
@@ -89,7 +90,7 @@ theorem Exec.not_stuck {s s' : State w} {τ : Transcript ι w} {t : ℕ} {d p : 
   | seq h₁ h₂ =>
     cases h₁
     cases h₂ with
-    | memLoad h => simp at h
+    | memStore h => simp at h
 
 theorem Exec.loopStep_done {g b X : Stmt ι w} {c : Reg} {s s₁ : State w}
     {τg : Transcript ι w} {tg : ℕ} {dg pg : ℤ}

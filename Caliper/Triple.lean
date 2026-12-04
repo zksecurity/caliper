@@ -319,7 +319,8 @@ because the machine is deterministic on query-free runs the executions exhibited
 `TimeTriple.and_space` recombines separately proved bounds after the fact.
 Decoupling is not only convenience: a bound of one kind can exist while the other
 provably does not, as with `Drain` in `Examples.lean`, a loop with a
-trip-count-independent space bound but no uniform time bound. -/
+trip-count-independent space bound but no time bound below the word range
+(`Drain.no_time_bound`). -/
 
 /-- Time-only total-correctness triple: from any state satisfying `P`, the statement
 terminates (memory-safely, calling no oracle) in a state satisfying `Q` within `t ≤ T`

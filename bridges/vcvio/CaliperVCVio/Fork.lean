@@ -203,7 +203,7 @@ def ForkAdequacy.Hyps (S : OSpec ι) (C : CostModel) (A : Stmt ι w) (s : State 
 interface whose ports take no argument words and answer one word, under `ForkAdequacy.Hyps`
 (every terminating run takes time at most `TA`, a priced branch, `js` lists every port once), the
 two-stage Caliper experiment (run `A` against fresh answers with a
-length-`TA` log, then run `A` again from the same start against the replaying oracle forking
+log of at most `TA` answers per port, then run `A` again from the same start against the replaying oracle forking
 at `fp`) has exactly the `𝒟`-expectation of VCVio's unfiltered seeded fork of `A`'s clocked
 denotation, with budget `TA` per index on all ports `js`, forking index `fp` at the last `fp`
 query of the first run.

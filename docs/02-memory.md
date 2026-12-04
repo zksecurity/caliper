@@ -106,7 +106,7 @@ The loop rule `Triple.whileNZ_measure` takes an invariant indexed by a remaining
 When the per-iteration net `Dg + Db ≤ 0`, the peak is independent of the trip count.
 
 Time and memory bounds are also independently provable: `TimeTriple` bounds only the running time and `SpaceTriple` only the (net, peak) pair, each with its own `seq`/`conseq`/`ifNZ`/loop/frame rules (instructions are projected from `Triple` by `Triple.time`/`Triple.space`), so a time proof carries no memory algebra and vice versa.
-The `Drain` example has a trip-count-independent space bound even though no uniform time bound exists for it.
+The `Drain` example has a trip-count-independent space bound even though it has no time bound below the word range (`Drain.no_time_bound`: none with `T + 1 < 2 ^ w`).
 The machine is deterministic on query-free runs, so separately proved judgments recombine into a full `Triple` (`TimeTriple.and_space`).
 
 The separate judgments retain termination and memory safety:
