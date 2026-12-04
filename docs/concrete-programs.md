@@ -7,7 +7,9 @@ CaliperConcrete`). The first design, for the pre-oracle machine (`Stmt w`, fixed
 reviewed once by Astra and its findings are addressed below; named programs and the oracle port
 encoding were added after that review and have not been reviewed. Concrete's core is vendored
 from zksecurity/concrete@`2873af7` (without the specification module), with named witnesses
-added, because the two repositories use different Lean toolchains.
+added, because the two repositories use different Lean toolchains. It is cut down to what
+Caliper uses: claims about trees only (no number claims, no stated-value claims), no `witness%`,
+no `concrete_tree` tactic, no instance-based digests and no hex output.
 
 ## Requirement
 
@@ -70,12 +72,12 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
 - **Concrete: named witnesses.** A witness term may contain a constant `n`, a `Tree` definition
   whose value is itself a witness term, in place of the subtree it names. `concrete_witness n`
   (or `Witness.register`) reads the value once and proves `n.concrete : ConcreteTree n D`, so
-  that `concrete_tree` uses `n.concrete` instead of hashing `n` again. `#check_claim` reads every
+  that a later proof uses `n.concrete` instead of hashing `n` again. `#check_claim` reads every
   named witness a claim refers to from its definition (`Witness.readWitness`), once each,
   refuses one that is not written out, and computes its digest. There is no registry: the only
-  state is the declarations, which the kernel checks. A reference becomes a node `Node.ref n`. The digest of a tree is
-  unchanged by naming parts of it: a reference has the digest of the tree it names, so the
-  commitment is the Merkle digest of the tree written out in full.
+  state is the declarations, which the kernel checks. A reference becomes a node `Node.ref n`.
+  The digest of a tree is unchanged by naming parts of it: a reference has the digest of the
+  tree it names, so the commitment is the Merkle digest of the tree written out in full.
 
 - **The encoding** (`CaliperConcrete/Program.lean`). `Stmt.tree : Stmt ι w → Concrete.Tree`,
   for `[Encodable ι]`. A statement is `node (tag :: operands)`. Numbers (registers, buffers,
@@ -232,11 +234,11 @@ previous, costs about 18 ms per step for 100 and for 400 steps.
 
 ## Limits and open points
 
-- **`Stmt.tree` itself.** Running `Stmt.tree` (or `witness% p.tree`) on a shared value still
+- **`Stmt.tree` itself.** Running `Stmt.tree` on a shared value still
   expands the sharing; `concrete_program` does not run it, and the kernel's check of it keeps
   the sharing.
 - **Kernel hashing.** Each new node costs a SHA3 evaluated by the kernel (`decide` per node in
-  `concrete_tree`), a few milliseconds each; it dominates every step above. A million
+  `Witness.register`), a few milliseconds each; it dominates every step above. A million
   distinct instructions would take hours. This is Concrete's proof of digests, not this design.
 - **Whole-program passes outside building.** `#check_claim`'s axiom collection walks every
   declaration the claim depends on, so checking a claim costs the whole program once (checking

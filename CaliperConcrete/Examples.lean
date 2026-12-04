@@ -84,8 +84,7 @@ theorem sumClaim :
 /-- The claim's tree, read back by `#check_claim` and decoded, is `p`. -/
 def readsBack {ι : Type} [Encodable ι] [DecidableEq ι] (claimThm claim : Lean.Name)
     (p : Stmt ι 64) : Lean.MetaM Unit := do
-  let (_, .tree g) ← Concrete.Check.check claimThm (Lean.mkConst claim)
-    | throwError "not a tree"
+  let (_, g) ← Concrete.Check.check claimThm (Lean.mkConst claim)
   unless (← (Stmt.ofDagNamed? ι 64 g).run' {}) == some p do throwError "decodes to another program"
 
 run_meta readsBack ``sumClaim ``SumClaim prog
@@ -202,8 +201,7 @@ theorem millionClaim :
 (21 statements, 3 numbers); it decodes to a statement whose two halves are one object at every
 level. -/
 run_meta do
-  let (_, .tree g) ← Concrete.Check.check ``millionClaim (Lean.mkConst ``AnyProgram)
-    | throwError "not a tree"
+  let (_, g) ← Concrete.Check.check ``millionClaim (Lean.mkConst ``AnyProgram)
   let .ok h := Witness.readDag (← Lean.getConstInfo ``million.witness).value!
     | throwError "not a witness term"
   unless g.nodes.size == 1 && h.nodes.size == 24 do
@@ -296,16 +294,16 @@ theorem namedSkipClaim :
 run_meta readsBack ``namedSkipClaim ``AnyProgram (.skip : Stmt Empty 64)
 
 /-- Register `3`, named. -/
-def reg3 : Concrete.Tree := witness% num 3
+def reg3 : Concrete.Tree := .leaf [BitVec.ofNat (nat_lit 8) (nat_lit 3)]
 /-- info: `CaliperConcrete.Sum.reg3` is a named witness with digest 95232764969544573802726956679595390108016847104616116472486846351239425946531 -/
 #guard_msgs in
 concrete_witness reg3
 
 /-- `mov 3 1 ;; mov 2 3`, both instructions referring to the one named register. -/
 def namedMovs : Concrete.Tree :=
-  .node [witness% num 1,
-    .node [witness% num 4, reg3, witness% num 1],
-    .node [witness% num 4, witness% num 2, reg3]]
+  .node [.leaf [BitVec.ofNat (nat_lit 8) (nat_lit 1)],
+    .node [.leaf [BitVec.ofNat (nat_lit 8) (nat_lit 4)], reg3, .leaf [BitVec.ofNat (nat_lit 8) (nat_lit 1)]],
+    .node [.leaf [BitVec.ofNat (nat_lit 8) (nat_lit 4)], .leaf [BitVec.ofNat (nat_lit 8) (nat_lit 2)], reg3]]
 /-- info: `CaliperConcrete.Sum.namedMovs` is a named witness with digest 70437689145128626356456113580336022727611942310861116221669121776548879472298 -/
 #guard_msgs in
 concrete_witness namedMovs

@@ -34,20 +34,6 @@ theorem leValue_leBytes_mod (k n : Nat) : leValue (leBytes k n) = n % 256 ^ k :=
 theorem leValue_leBytes {k n : Nat} (h : n < 256 ^ k) : leValue (leBytes k n) = n := by
   rw [leValue_leBytes_mod, Nat.mod_eq_of_lt h]
 
-theorem leBytes_leValue (bs : List Byte) : leBytes bs.length (leValue bs) = bs := by
-  induction bs with
-  | nil => rfl
-  | cons b bs ih =>
-    have hb := b.isLt
-    change BitVec.ofNat 8 (b.toNat + 256 * leValue bs) ::
-      leBytes bs.length ((b.toNat + 256 * leValue bs) / 256) = b :: bs
-    have hdiv : (b.toNat + 256 * leValue bs) / 256 = leValue bs := by omega
-    rw [hdiv, ih]
-    congr 1
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofNat]
-    omega
-
 theorem leValue_append (a b : List Byte) :
     leValue (a ++ b) = leValue a + 256 ^ a.length * leValue b := by
   induction a with
@@ -57,11 +43,6 @@ theorem leValue_append (a b : List Byte) :
     rw [ih, List.length_cons, Nat.pow_succ, Nat.mul_add, Nat.add_assoc]
     congr 2
     rw [Nat.mul_comm (256 ^ a.length) 256, Nat.mul_assoc]
-
-/-- Byte strings of equal length with equal values are equal. -/
-theorem leValue_inj {a b : List Byte} (hl : a.length = b.length) (hv : leValue a = leValue b) :
-    a = b := by
-  rw [← leBytes_leValue a, ← leBytes_leValue b, hl, hv]
 
 /-- Number of bytes of `n`, by repeated division, with `f` steps at most. -/
 def byteLenAux : Nat → Nat → Nat
@@ -92,9 +73,5 @@ theorem lt_pow_byteLen (n : Nat) : n < 256 ^ byteLen n := lt_pow_byteLenAux (Nat
 def natBytes (n : Nat) : List Byte := leBytes (byteLen n) n
 
 theorem leValue_natBytes (n : Nat) : leValue (natBytes n) = n := leValue_leBytes (lt_pow_byteLen n)
-
-theorem natBytes_injective : Function.Injective natBytes := by
-  intro a b h
-  rw [← leValue_natBytes a, ← leValue_natBytes b, h]
 
 end Concrete

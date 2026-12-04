@@ -12,19 +12,19 @@ with `W` written out: a *witness term*, built only from
 * bytes `BitVec.ofNat 8 n` with `8` and `n < 256` raw literals,
 
 * a *named witness*: a `Tree` definition whose value is itself a witness term. Registering it
-  with `concrete_witness` proves its digest once, as `n.concrete`, so that `concrete_tree` does
-  not hash it again. `#check_claim` reads every named witness a claim refers to from its
+  with `concrete_witness` proves its digest once, as `n.concrete`, so that later proofs do not
+  hash it again. `#check_claim` reads every named witness a claim refers to from its
   definition (`readWitness`), once each.
 
-or, for a number, a numeral. Identical subterms may be the same object, so a tree with
-exponentially many leaves can be a small term. `extract` reads the term back as a `Dag`,
-visiting each tree object once, so in time polynomial in the number of distinct objects; `witness%` builds such a term from a tree computed by
-compiled code, and `concrete_tree` proves its digest with one evaluation per distinct node.
+Identical subterms may be the same object, so a tree with exponentially many leaves can be a
+small term. `readDag` reads the term back as a `Dag`, visiting each tree object once, so in time
+polynomial in the number of distinct objects, and `register` proves its digest with one
+evaluation per distinct node.
 -/
 
 namespace Concrete.Witness
 
-open Lean Meta Elab Tactic
+open Lean Meta Elab
 
 /-! ## Pointers -/
 
@@ -52,12 +52,16 @@ def byte? (e : Expr) : Option Byte :=
     if n < 256 then some (BitVec.ofNat 8 n) else none
   | _ => none
 
-/-- The elements of a list term at type `ty`. -/
-partial def list? (ty : Expr) : Expr → Option (List Expr)
-  | .app (.const ``List.nil [.zero]) t => if t == ty then some [] else none
+/-- The elements of a list term at type `ty`. Lists may share tails, as Lean shares equal
+subterms of a stored proof; a shared tail is read again for each list containing it, which costs
+at most the number of tree objects times the number of cells. -/
+partial def readList (ty : Expr) (e : Expr) : Except String (List Expr) :=
+  match e.consumeMData with
+  | .app (.const ``List.nil [.zero]) t =>
+    if t == ty then pure [] else throw "a list has the wrong type"
   | .app (.app (.app (.const ``List.cons [.zero]) t) x) xs =>
-    if t == ty then (x :: ·) <$> list? ty xs else none
-  | _ => none
+    if t == ty then (x :: ·) <$> readList ty xs else throw "a list has the wrong type"
+  | _ => throw "not a list"
 
 /-- Whether `e`, written out without sharing, has at most `n` nodes, counting universe levels.
 Stops after `n` steps. -/
@@ -94,7 +98,7 @@ def shown (e : Expr) : MessageData :=
 def concreteThm (n : Name) : Name := n ++ `concrete
 
 /-- The digest of the named witness `n`, read from the type of its theorem
-`n.concrete : ConcreteTree n D`. Used to prove digests (`concrete_tree`) without hashing `n`
+`n.concrete : ConcreteTree n D`. Used to prove digests (`register`) without hashing `n`
 again; every use ends in a proof the kernel checks. `#check_claim` does not use it: it reads
 named witnesses from their definitions (`readWitness`). -/
 def namedDigest? (env : Environment) (n : Name) : Option Nat := do
@@ -139,17 +143,6 @@ private structure ReadState where
   byAddr : Std.HashMap USize Nat := {}
   byNode : Std.HashMap Node Nat := {}
   dag : Dag := {}
-
-/-- The elements of a list term at type `ty`. Lists may share tails, as Lean shares equal
-subterms of a stored proof; a shared tail is read again for each list containing it, which costs
-at most the number of tree objects times the number of cells. -/
-private partial def readList (ty : Expr) (e : Expr) : Except String (List Expr) :=
-  match e.consumeMData with
-  | .app (.const ``List.nil [.zero]) t =>
-    if t == ty then pure [] else throw "a list has the wrong type"
-  | .app (.app (.app (.const ``List.cons [.zero]) t) x) xs =>
-    if t == ty then (x :: ·) <$> readList ty xs else throw "a list has the wrong type"
-  | _ => throw "not a list"
 
 private partial def readTree (refs : Name → Option Nat) (e : Expr) :
     StateT ReadState (Except String) Nat := do
@@ -216,53 +209,6 @@ def readWitness (env : Environment) (e : Expr) : Except String (Dag × NameMap D
   let g ← readDag e fun c => (m.find? c).map (·.digest)
   return (g, m)
 
-/-! ## Building witness terms -/
-
-private structure BuildState where
-  byAddr : Std.HashMap USize Nat := {}
-  byNode : Std.HashMap Node Nat := {}
-  /-- The digest and term of each distinct subtree. -/
-  terms : Array (Nat × Expr) := #[]
-
-private partial def build (t : Tree) : StateM BuildState Nat := do
-  if let some i := (← get).byAddr[addr t]? then return i
-  let x ← match t with
-    | .leaf bs => pure (Node.leaf bs)
-    | .node cs => do pure (Node.node (← cs.mapM build).toArray)
-  let s ← get
-  let i ← match s.byNode[x]? with
-    | some i => pure i
-    | none =>
-      let r := match x with
-        | .leaf bs => ((Tree.leaf bs).digest,
-            mkApp (mkConst ``Concrete.Tree.leaf) (listExpr byteTy (bs.map byteExpr)))
-        | .node cs => (nodeDigest (cs.toList.map (s.terms[·]!.1)),
-            mkApp (mkConst ``Concrete.Tree.node) (listExpr treeTy (cs.toList.map (s.terms[·]!.2))))
-        | .ref n => (0, mkConst n) -- not built from a `Tree`
-      set { s with byNode := s.byNode.insert x s.terms.size, terms := s.terms.push r }
-      pure s.terms.size
-  modify fun s => { s with byAddr := s.byAddr.insert (addr t) i }
-  return i
-
-/-- A witness term for `t`, with one object per distinct subtree. Subtrees are visited once
-per object of `t`, so `t` should share its repeated subtrees. -/
-def toWitness (t : Tree) : Expr :=
-  let (i, s) := (build t).run {}
-  s.terms[i]!.2
-
-private unsafe def evalTreeImpl (e : Expr) : MetaM Tree := evalExpr Tree treeTy e
-
-@[implemented_by evalTreeImpl]
-private opaque evalTree (e : Expr) : MetaM Tree
-
-/-- `witness% t` evaluates the tree `t` with compiled code and elaborates to its witness term. -/
-elab "witness% " t:term : term => do
-  let e ← Term.elabTermEnsuringType t treeTy
-  Term.synthesizeSyntheticMVarsNoPostponing
-  let e ← instantiateMVars e
-  if e.hasFVar || e.hasMVar then throwError "`witness%` needs a closed tree"
-  return toWitness (← evalTree e)
-
 /-! ## Proving digests -/
 
 private partial def prove (e : Expr) : StateT (Std.HashMap USize (Nat × Expr)) MetaM (Nat × Expr) := do
@@ -272,7 +218,7 @@ private partial def prove (e : Expr) : StateT (Std.HashMap USize (Nat × Expr)) 
       let some d := namedDigest? (← getEnv) n | throwError "`{n}` is not a named witness"
       pure (d, mkConst (concreteThm n))
     | .app (.const ``Concrete.Tree.leaf []) bs => do
-      let some xs := list? byteTy bs | throwError "a leaf is not a list of bytes"
+      let .ok xs := readList byteTy bs | throwError "a leaf is not a list of bytes"
       let some bytes := xs.mapM byte? | throwError "a byte is not `BitVec.ofNat 8 n`"
       let d := (Tree.leaf bytes).digest
       pure (d, ← mkDecideProof (mkApp2 (mkConst ``ConcreteTree) e (mkNatLit d)))
@@ -298,30 +244,17 @@ where
       return (d :: ds, dsE', mkAppN (mkConst ``AllConcrete.cons) #[x, xs, mkNatLit d, dsE, h, hs])
     | _ => throwError "the children are not a list of trees"
 
-/-- Prove `ConcreteTree W D` for a witness term `W`, with one hash evaluation per distinct
-object of `W`. -/
-elab "concrete_tree" : tactic => liftMetaFinishingTactic fun g => do
-  let ty ← whnfR (← instantiateMVars (← g.getType))
-  let_expr ConcreteTree w D := ty | throwError "the goal is not `ConcreteTree W D`"
-  let (d, p) ← (prove w).run' {}
-  unless ← isDefEq D (mkNatLit d) do throwError "the digest of the witness is {d}"
-  g.assign p
-
 /-! ## Registering named witnesses -/
 
-/-- Register the definition `n : Tree`, whose value must be a witness term: read it and prove
-`ConcreteTree n D` as `n.concrete`, which later proofs use for its digest (`namedDigest?`). Named
-witnesses in the value are not read again, so the cost is in the distinct objects of the value
-alone. -/
+/-- Register the definition `n : Tree`, whose value must be a witness term: prove
+`ConcreteTree n D` as `n.concrete` (`prove` refuses anything else), which later proofs use for
+its digest (`namedDigest?`). Named witnesses in the value are not read again, so the cost is in
+the distinct objects of the value alone. -/
 def register (n : Name) : MetaM Nat := do
   let .defnInfo info ← getConstInfo n | throwError "`{n}` is not a definition"
   unless info.type == treeTy && info.levelParams.isEmpty do throwError "`{n}` is not a `Tree`"
-  let env ← getEnv
-  let g ← match readDag info.value (namedDigest? env) with
-    | .ok g => pure g
-    | .error msg => throwError "`{n}` is not a witness term: {msg}"
-  let (d, p) ← (prove info.value).run' {}
-  unless d == g.digest do throwError "`{n}`: digests disagree"
+  let (d, p) ← try (prove info.value).run' {} catch e =>
+    throwError "`{n}` is not a witness term: {e.toMessageData}"
   -- Checked now, not in the background, so that a failure stops the registration.
   withOptions (Elab.async.set · false) <| addDecl <| .thmDecl {
     name := concreteThm n, levelParams := []
