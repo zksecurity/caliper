@@ -5,7 +5,8 @@ import Caliper.Triple
 
 Small `BitVec` facts shared by the corpus proofs: the same wrap-around and
 comparison-flag lemmas the examples use. `Caliper/Examples.lean` keeps its copies
-`private`; the corpus needs them across files, so they live here.
+`private`; the corpus needs them across files, so they live here. Also `runPure`, the
+reference interpreter specialised to deterministic code, which the corpus pins use.
 -/
 
 namespace Caliper.Corpus
@@ -40,6 +41,11 @@ theorem not_cond_of_flag_zero {c : Prop} [Decidable c]
   simp only [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat] at h
   rw [Nat.mod_eq_of_lt h2, Nat.zero_mod] at h
   exact one_ne_zero h
+
+/-- The reference interpreter `run` on deterministic code (no ports, so no oracle is
+needed and the transcript is empty), reporting `(state, time, net, peak)`. -/
+def runPure (C : CostModel) (fuel : ℕ) (c : Stmt Empty w) (s : State w) : Option (Outcome w) :=
+  (run OSpec.empty C DImpl.abort fuel c s ()).map fun (s', _, _, t, d, p) => (s', t, d, p)
 
 /-- A word with nonzero value has nonzero `toNat`. -/
 theorem toNat_ne_zero {x : BitVec w} (hx : x ≠ 0) : x.toNat ≠ 0 := by

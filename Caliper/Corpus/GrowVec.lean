@@ -30,7 +30,7 @@ namespace Caliper.Corpus
 
 open Caliper
 
-variable {w : ℕ}
+variable {ι : Type} {S : OSpec ι} {w : ℕ}
 
 namespace GrowVec
 
@@ -42,7 +42,7 @@ b[fill] = x; fill += 1;
 ```
 `fill` lives in `r0`, `x` in `r1`.
 -/
-def pushCode (b : BufId) : Stmt w :=
+def pushCode (b : BufId) : Stmt ι w :=
   .memLen 2 b ;;
   .bin .eq 3 0 2 ;;
   .ifNZ 3 (.bin .add 2 2 2 ;; .memResize b 2) .skip ;;
@@ -101,7 +101,7 @@ theorem ofNat_eq_ofNat_iff {a b : ℕ} (ha : a < 2 ^ w) (hb : b < 2 ^ w) :
 /-- The grow step, by cases on whether the vector is full. -/
 theorem grow_spec {C : CostModel} (b : BufId) (x : Word w) (xs : Array (Word w)) (c : ℕ)
     (hc1 : 1 ≤ c) (hw : 2 * c < 2 ^ w) :
-    Triple C RandomTape.zero
+    Triple S C
       (fun s => (Pre b xs c s ∧ s.regs 1 = x ∧ s.regs 2 = BitVec.ofNat w c)
         ∧ s.regs 3 = if xs.size = c then 1 else 0)
       (.ifNZ 3 (.bin .add 2 2 2 ;; .memResize b 2) .skip)
@@ -116,7 +116,7 @@ theorem grow_spec {C : CostModel} (b : BufId) (x : Word w) (xs : Array (Word w))
     have hP : growPeak xs.size c = 2 * c := ite_eq_left hs
     rw [hnew, hT, hP]
     apply Triple.ifNZ
-    · have hadd : Triple C RandomTape.zero
+    · have hadd : Triple S C
           (fun s => ((Pre b xs c s ∧ s.regs 1 = x ∧ s.regs 2 = BitVec.ofNat w c)
             ∧ s.regs 3 = if xs.size = c then 1 else 0) ∧ s.regs 3 ≠ 0)
           (.bin .add 2 2 2)
@@ -126,7 +126,7 @@ theorem grow_spec {C : CostModel} (b : BufId) (x : Word w) (xs : Array (Word w))
         rintro s ⟨⟨⟨hpre, h1, h2'⟩, _⟩, _⟩
         refine ⟨hpre.setReg _ (by decide), by simp [h1], ?_⟩
         simp [h2', BitVec.ofNat_add_ofNat, two_mul]
-      have hres : Triple C RandomTape.zero
+      have hres : Triple S C
           (fun s => Pre b xs c s ∧ s.regs 1 = x ∧ s.regs 2 = BitVec.ofNat w (2 * c))
           (.memResize b 2)
           (fun s => Pre b xs (2 * c) s ∧ s.regs 1 = x)
@@ -162,17 +162,17 @@ and peak `growPeak` (0, or the whole new length `2c` on a doubling push, old and
 coexisting during the copy). -/
 theorem push_spec {C : CostModel} (b : BufId) (x : Word w) (xs : Array (Word w)) (c : ℕ)
     (hc1 : 1 ≤ c) (hsz : xs.size ≤ c) (hw : 2 * c < 2 ^ w) :
-    Triple C RandomTape.zero (fun s => Pre b xs c s ∧ s.regs 1 = x) (pushCode b)
+    Triple S C (fun s => Pre b xs c s ∧ s.regs 1 = x) (pushCode b)
       (Pre b (xs.push x) (newCap xs.size c))
       (pushTime C xs.size c)
       ((newCap xs.size c : ℤ) - c) (growPeak xs.size c) := by
-  have h1 : Triple C RandomTape.zero (fun s => Pre b xs c s ∧ s.regs 1 = x) (.memLen 2 b)
+  have h1 : Triple S C (fun s => Pre b xs c s ∧ s.regs 1 = x) (.memLen 2 b)
       (fun s => Pre b xs c s ∧ s.regs 1 = x ∧ s.regs 2 = BitVec.ofNat w c)
       C.memLen 0 0 := by
     apply Triple.memLen
     rintro s ⟨hpre, hx⟩
     exact ⟨hpre.setReg _ (by decide), by simp [hx], by simp [hpre.1]⟩
-  have h2 : Triple C RandomTape.zero
+  have h2 : Triple S C
       (fun s => Pre b xs c s ∧ s.regs 1 = x ∧ s.regs 2 = BitVec.ofNat w c)
       (.bin .eq 3 0 2)
       (fun s => (Pre b xs c s ∧ s.regs 1 = x ∧ s.regs 2 = BitVec.ofNat w c)
@@ -182,10 +182,10 @@ theorem push_spec {C : CostModel} (b : BufId) (x : Word w) (xs : Array (Word w))
     rintro s ⟨hpre, hx, hl⟩
     refine ⟨⟨hpre.setReg _ (by decide), by simp [hx], by simp [hl]⟩, ?_⟩
     simp [hl, hpre.2.1, ofNat_eq_ofNat_iff (w := w) (a := xs.size) (b := c) (by omega) (by omega)]
-  have h3 := grow_spec (C := C) b x xs c hc1 hw
+  have h3 := grow_spec (S := S) (C := C) b x xs c hc1 hw
   have hlt : xs.size < newCap xs.size c := by unfold newCap; split <;> omega
   have hsw : xs.size < 2 ^ w := by omega
-  have h4 : Triple C RandomTape.zero
+  have h4 : Triple S C
       (fun s => Pre b xs (newCap xs.size c) s ∧ s.regs 1 = x)
       (.memStore b 0 1 ;; .imm 4 1 ;; .bin .add 0 0 4)
       (Pre b (xs.push x) (newCap xs.size c))
@@ -212,7 +212,7 @@ theorem push_spec {C : CostModel} (b : BufId) (x : Word w) (xs : Array (Word w))
 /-! ### `n` pushes -/
 
 /-- Push every element of `ys`, in order: load it into `r1`, run `pushCode`. -/
-def pushAll (b : BufId) : List (Word w) → Stmt w
+def pushAll (b : BufId) : List (Word w) → Stmt ι w
   | [] => .skip
   | x :: ys => .imm 1 x ;; pushCode b ;; pushAll b ys
 
@@ -238,7 +238,7 @@ hypotheses keep the size, the capacity and its doubling below `2 ^ w`. -/
 theorem pushAll_spec {C : CostModel} (b : BufId) :
     ∀ (ys : List (Word w)) (xs : Array (Word w)) (c : ℕ),
       1 ≤ c → xs.size ≤ c → 2 * c < 2 ^ w → 4 * (xs.size + ys.length) ≤ 2 ^ w →
-      Triple C RandomTape.zero (Pre b xs c) (pushAll b ys)
+      Triple S C (Pre b xs c) (pushAll b ys)
         (Pre b (xs ++ ys.toArray) (capAfter xs.size c ys.length))
         (pushesTime C xs.size c ys.length)
         ((capAfter xs.size c ys.length : ℤ) - c)
@@ -247,12 +247,12 @@ theorem pushAll_spec {C : CostModel} (b : BufId) :
     (Triple.skip fun s hs => by simpa [capAfter] using hs).weaken
       (le_refl _) (by simp [capAfter]) (by simp [capAfter])
   | x :: ys, xs, c, hc1, hsz, hw, hW => by
-    have hld : Triple C RandomTape.zero (Pre b xs c) (.imm 1 x)
+    have hld : Triple S C (Pre b xs c) (.imm 1 x)
         (fun s => Pre b xs c s ∧ s.regs 1 = x) C.imm 0 0 := by
       apply Triple.imm
       intro s hpre
       exact ⟨hpre.setReg _ (by decide), by simp⟩
-    have hp := push_spec (C := C) b x xs c hc1 hsz hw
+    have hp := push_spec (S := S) (C := C) b x xs c hc1 hsz hw
     have hnc := le_newCap xs.size c
     have hc1' : 1 ≤ newCap xs.size c := by omega
     have hsz' : (xs.push x).size ≤ newCap xs.size c := by
@@ -328,10 +328,10 @@ at most `max 1 (2n)`) and peak at most `4n` words (the last doubling's transient
 old-plus-new overlap included). -/
 theorem fromOne_spec {C : CostModel} (b : BufId) (ys : List (Word w))
     (hW : 4 * (ys.length + 1) ≤ 2 ^ w) :
-    Triple C RandomTape.zero (Pre b #[] 1) (pushAll b ys)
+    Triple S C (Pre b #[] 1) (pushAll b ys)
       (fun s => ∀ j, j < ys.length → (s.bufs b)[j]? = ys[j]?)
       (ys.length * amortCost C) (2 * ys.length) (4 * ys.length) := by
-  have h := pushAll_spec (C := C) b ys #[] 1 (le_refl _) (by simp) (by omega)
+  have h := pushAll_spec (S := S) (C := C) b ys #[] 1 (le_refl _) (by simp) (by omega)
     (by simp; omega)
   have hcap := capAfter_le ys.length 0 1 (le_refl _) (Nat.zero_le _) (by simp)
   simp only [List.size_toArray, List.length_nil] at h hcap
@@ -348,7 +348,7 @@ theorem fromOne_spec {C : CostModel} (b : BufId) (ys : List (Word w))
 /-! ### Pins -/
 
 /-- Resize the empty vector to length 1, zero the fill in `r0`, push `ys`. -/
-def demoProg (ys : List (Word w)) : Stmt w :=
+def demoProg (ys : List (Word w)) : Stmt ι w :=
   .memResizeI 0 1 ;; .imm 0 0 ;; pushAll 0 ys
 
 /-- Five pushes from length 1: doublings at fills 1, 2 and 4, final length 8, the
@@ -357,7 +357,7 @@ last three words still zero. `(buffer, fill, time, net, peak)`: time
 doubling, from 4 to 8 words, holds both regions at once on top of the 4 already
 live. -/
 def demo : Option (Array (Word 64) × ℕ × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 1000 (demoProg [10, 20, 30, 40, 50])
+  (runPure .unit 1000 (demoProg [10, 20, 30, 40, 50])
       (State.init 64)).map
     fun (s, t, d, p) => (s.bufs 0, (s.regs 0).toNat, t, d, p)
 
@@ -370,7 +370,7 @@ def demo : Option (Array (Word 64) × ℕ × ℕ × ℤ × ℤ) :=
 
 /-- info: 4 -/
 #guard_msgs in
-#eval (pushCode (w := 64) 0).regPeak₀
+#eval (pushCode (ι := Empty) (w := 64) 0).regPeak₀
 
 end GrowVec
 

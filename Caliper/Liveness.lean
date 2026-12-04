@@ -26,30 +26,36 @@ Everything is computable (`Finset ℕ`), structural (no fixpoints; the `whileNZ`
 widens instead of iterating, see `Stmt.liveBefore`), and conservative: err on the
 side of counting a register live.
 
+An oracle call reads its argument registers and writes its answer registers, and is
+otherwise a leaf like any other.
+
 The main theorem `Stmt.regPeak_le_card_liveBefore_add_writesTotal` bounds the peak
-by live-in registers plus register-writing instructions. For straight-line code the
-write count is at most the unit-model static time
-(`Stmt.Straight.writesTotal_le_staticTime_unit`), giving
-`Stmt.Straight.regPeak₀_le`, the liveness-side analogue of `Exec.peak_le_time`. The
-two combine into `Exec.straight_total_footprint_le`: buffer peak plus register peak
-is at most live-ins plus the unit-model running time, because the instructions
-covering the buffer words (per-word allocation charges) and those covering the
-register slots (register-writing leaves) are disjoint.
+by live-in registers plus register writes. For straight-line code the write count is
+at most the unit-model static time plus `Stmt.extraAnswers`, the answer registers a
+call fills beyond its first (`Stmt.Straight.writesTotal_le_staticTime_unit`): a call
+is priced 1 however many words it answers, so those extra writes are not paid for in
+time. This gives `Stmt.Straight.regPeak₀_le`, the liveness-side analogue of
+`Exec.peak_le_time`. The two combine into `Exec.straight_total_footprint_le`: buffer
+peak plus register peak is at most live-ins plus the unit-model running time (plus
+`extraAnswers`), because the instructions covering the buffer words (per-word
+allocation charges) and those covering the register slots (register-writing leaves)
+are disjoint. For query-free code, and for code whose calls answer at most one word
+(such as tape draws), `extraAnswers` is `0`.
 -/
 
 namespace Caliper
 
-variable {w : ℕ} {tape : RandomTape w}
+variable {ι : Type} {S : OSpec ι} {w : ℕ}
 
 /-! ## Per-instruction register footprints -/
 
 /-- The registers an instruction *reads*. On compound statements this unions the
 whole subtree, which is what the `whileNZ` widening needs (`Stmt.usesSet`); the
 backward dataflow only consults it at leaves. -/
-def Stmt.readsSet : Stmt w → Finset ℕ
+def Stmt.readsSet : Stmt ι w → Finset ℕ
   | .skip => ∅
   | .seq c₁ c₂ => c₁.readsSet ∪ c₂.readsSet
-  | .rand _ => ∅
+  | .query _ _ args => args.toFinset
   | .imm _ _ => ∅
   | .mov _ a => {a}
   | .un _ _ a => {a}
@@ -65,10 +71,10 @@ def Stmt.readsSet : Stmt w → Finset ℕ
 /-- The registers an instruction *writes*, i.e. the `Stmt.Writes` relation as a
 computable set. Like `Stmt.readsSet`, compound statements union the subtree, but the
 dataflow only consults leaves. -/
-def Stmt.writesSet : Stmt w → Finset ℕ
+def Stmt.writesSet : Stmt ι w → Finset ℕ
   | .skip => ∅
   | .seq c₁ c₂ => c₁.writesSet ∪ c₂.writesSet
-  | .rand d => {d}
+  | .query _ dsts _ => dsts.toFinset
   | .imm d _ => {d}
   | .mov d _ => {d}
   | .un _ d _ => {d}
@@ -84,7 +90,7 @@ def Stmt.writesSet : Stmt w → Finset ℕ
 /-- All registers read anywhere in the subtree, the *use* set the `whileNZ` widening
 needs. Definitionally `Stmt.readsSet`, which already unions over sub-statements; the
 separate name marks where a whole-subtree union is meant. -/
-def Stmt.usesSet : Stmt w → Finset ℕ := Stmt.readsSet
+def Stmt.usesSet : Stmt ι w → Finset ℕ := Stmt.readsSet
 
 /-! ## The backward analysis -/
 
@@ -106,7 +112,7 @@ def Stmt.usesSet : Stmt w → Finset ℕ := Stmt.readsSet
   inclusion-side conservatism: a guard could kill a member of `after` the exit path
   never reads, and it stays live anyway. The analysis stays one structural
   recursion. -/
-def Stmt.liveBefore : Stmt w → Finset ℕ → Finset ℕ
+def Stmt.liveBefore : Stmt ι w → Finset ℕ → Finset ℕ
   | .seq c₁ c₂, after => c₁.liveBefore (c₂.liveBefore after)
   | .ifNZ c t e, after => insert c (t.liveBefore after ∪ e.liveBefore after)
   | .whileNZ g c b, after =>
@@ -119,7 +125,7 @@ points are before the instruction (`|liveBefore|`) and at the write
 (`|after ∪ writesSet|`, the destination materialized while everything live-after
 persists). `whileNZ` prices guard and body against the widened after-set `after ∪ U`
 its `liveBefore` uses. -/
-def Stmt.regPeak : Stmt w → Finset ℕ → ℕ
+def Stmt.regPeak : Stmt ι w → Finset ℕ → ℕ
   | .seq c₁ c₂, after => max (c₁.regPeak (c₂.liveBefore after)) (c₂.regPeak after)
   | .ifNZ c t e, after =>
       max (insert c (t.liveBefore after ∪ e.liveBefore after)).card
@@ -131,22 +137,22 @@ def Stmt.regPeak : Stmt w → Finset ℕ → ℕ
   | c, after => max ((after \ c.writesSet) ∪ c.readsSet).card (after ∪ c.writesSet).card
 
 /-- Peak register pressure of a whole program: nothing live after it. -/
-def Stmt.regPeak₀ (c : Stmt w) : ℕ := c.regPeak ∅
+def Stmt.regPeak₀ (c : Stmt ι w) : ℕ := c.regPeak ∅
 
 /-! ## Unfolding lemmas (definitional, for calculation) -/
 
-@[simp] theorem Stmt.liveBefore_seq (c₁ c₂ : Stmt w) (after : Finset ℕ) :
+@[simp] theorem Stmt.liveBefore_seq (c₁ c₂ : Stmt ι w) (after : Finset ℕ) :
     (c₁ ;; c₂).liveBefore after = c₁.liveBefore (c₂.liveBefore after) := rfl
 
-@[simp] theorem Stmt.liveBefore_ifNZ (c : Reg) (t e : Stmt w) (after : Finset ℕ) :
+@[simp] theorem Stmt.liveBefore_ifNZ (c : Reg) (t e : Stmt ι w) (after : Finset ℕ) :
     (Stmt.ifNZ c t e).liveBefore after
       = insert c (t.liveBefore after ∪ e.liveBefore after) := rfl
 
-@[simp] theorem Stmt.regPeak_seq (c₁ c₂ : Stmt w) (after : Finset ℕ) :
+@[simp] theorem Stmt.regPeak_seq (c₁ c₂ : Stmt ι w) (after : Finset ℕ) :
     (c₁ ;; c₂).regPeak after
       = max (c₁.regPeak (c₂.liveBefore after)) (c₂.regPeak after) := rfl
 
-@[simp] theorem Stmt.regPeak_ifNZ (c : Reg) (t e : Stmt w) (after : Finset ℕ) :
+@[simp] theorem Stmt.regPeak_ifNZ (c : Reg) (t e : Stmt ι w) (after : Finset ℕ) :
     (Stmt.ifNZ c t e).regPeak after
       = max ((Stmt.ifNZ c t e).liveBefore after).card
           (max (t.regPeak after) (e.regPeak after)) := rfl
@@ -155,7 +161,7 @@ def Stmt.regPeak₀ (c : Stmt w) : ℕ := c.regPeak ∅
 
 /-- Whatever is live after `c` and not written by `c` is live before `c`:
 `liveBefore` never drops a survivor. -/
-theorem Stmt.sdiff_writesSet_subset_liveBefore (c : Stmt w) (after : Finset ℕ) :
+theorem Stmt.sdiff_writesSet_subset_liveBefore (c : Stmt ι w) (after : Finset ℕ) :
     after \ c.writesSet ⊆ c.liveBefore after := by
   induction c generalizing after with
   | seq c₁ c₂ ih₁ ih₂ =>
@@ -174,7 +180,7 @@ theorem Stmt.sdiff_writesSet_subset_liveBefore (c : Stmt w) (after : Finset ℕ)
 
 /-- `liveBefore` only ever adds registers the statement reads: it is contained
 in `after ∪ readsSet`. -/
-theorem Stmt.liveBefore_subset (c : Stmt w) (after : Finset ℕ) :
+theorem Stmt.liveBefore_subset (c : Stmt ι w) (after : Finset ℕ) :
     c.liveBefore after ⊆ after ∪ c.readsSet := by
   induction c generalizing after with
   | seq c₁ c₂ ih₁ ih₂ =>
@@ -211,7 +217,7 @@ theorem Stmt.liveBefore_subset (c : Stmt w) (after : Finset ℕ) :
 
 /-- Monotonicity of `liveBefore` in the after-set: enlarging what is assumed live
 after a statement can only enlarge what is live before it. -/
-theorem Stmt.liveBefore_mono (c : Stmt w) :
+theorem Stmt.liveBefore_mono (c : Stmt ι w) :
     ∀ {a a' : Finset ℕ}, a ⊆ a' → c.liveBefore a ⊆ c.liveBefore a' := by
   induction c with
   | seq c₁ c₂ ih₁ ih₂ => exact fun h => ih₁ (ih₂ h)
@@ -227,7 +233,7 @@ theorem Stmt.liveBefore_mono (c : Stmt w) :
 
 /-- Monotonicity of `regPeak` in the after-set: pricing a statement against a larger
 live-after set can only raise the peak. -/
-theorem Stmt.regPeak_mono (c : Stmt w) :
+theorem Stmt.regPeak_mono (c : Stmt ι w) :
     ∀ {a a' : Finset ℕ}, a ⊆ a' → c.regPeak a ≤ c.regPeak a' := by
   induction c with
   | seq c₁ c₂ ih₁ ih₂ =>
@@ -251,14 +257,14 @@ theorem Stmt.regPeak_mono (c : Stmt w) :
 
 /-! ## The main bound: peak ≤ live-ins + register-writing instructions -/
 
-/-- The number of *register-writing* leaves (`imm`/`mov`/`un`/`bin`/`memLen`/
-`memLoad`, exactly the leaves with nonempty `writesSet`), counted through all
-branches and loop bodies. Not an instruction count: memory-only instructions write
-no register and are not counted, which is what lets the straight-line corollary
-survive 0-cost instructions like the free `memResizeI _ 0`. -/
-def Stmt.writesTotal : Stmt w → ℕ
+/-- The number of *register writes* at leaves: one per `imm`/`mov`/`un`/`bin`/`memLen`/
+`memLoad`, and one per answer register of a call, counted through all branches and
+loop bodies. Not an instruction count: memory-only instructions write no register
+and are not counted, which is what lets the straight-line corollary survive 0-cost
+instructions like the free `memResizeI _ 0`. -/
+def Stmt.writesTotal : Stmt ι w → ℕ
   | .seq c₁ c₂ => c₁.writesTotal + c₂.writesTotal
-  | .rand .. => 1
+  | .query _ dsts _ => dsts.length
   | .imm .. => 1
   | .mov .. => 1
   | .un .. => 1
@@ -270,7 +276,7 @@ def Stmt.writesTotal : Stmt w → ℕ
   | _ => 0
 
 /-- A statement writes at most `writesTotal` distinct registers. -/
-theorem Stmt.card_writesSet_le_writesTotal (c : Stmt w) :
+theorem Stmt.card_writesSet_le_writesTotal (c : Stmt ι w) :
     c.writesSet.card ≤ c.writesTotal := by
   induction c with
   | seq c₁ c₂ ih₁ ih₂ =>
@@ -279,12 +285,13 @@ theorem Stmt.card_writesSet_le_writesTotal (c : Stmt w) :
     exact (Finset.card_union_le _ _).trans (Nat.add_le_add iht ihe)
   | whileNZ g c b ihg ihb =>
     exact (Finset.card_union_le _ _).trans (Nat.add_le_add ihg ihb)
+  | query => exact List.toFinset_card_le _
   | _ => simp [Stmt.writesSet, Stmt.writesTotal]
 
 /-- Running a statement backward loses at most `writesTotal` registers from the live
 set: `|after| ≤ |liveBefore| + writesTotal`. Read forward, every register live at
 exit was live at entry or was written along the way. -/
-theorem Stmt.card_le_card_liveBefore_add_writesTotal (c : Stmt w) (after : Finset ℕ) :
+theorem Stmt.card_le_card_liveBefore_add_writesTotal (c : Stmt ι w) (after : Finset ℕ) :
     after.card ≤ (c.liveBefore after).card + c.writesTotal := by
   have h1 : after.card ≤ (after \ c.writesSet).card + c.writesSet.card :=
     Finset.card_le_card_sdiff_add_card
@@ -318,7 +325,7 @@ union those written by the instructions executed so far; a live register's value
 to come from somewhere. Live-in registers, read before ever being written, count
 toward the peak and are not written by the program, which is why the `|liveBefore|`
 summand cannot be dropped. -/
-theorem Stmt.regPeak_le_card_liveBefore_add_writesTotal (c : Stmt w)
+theorem Stmt.regPeak_le_card_liveBefore_add_writesTotal (c : Stmt ι w)
     (after : Finset ℕ) :
     c.regPeak after ≤ (c.liveBefore after).card + c.writesTotal := by
   induction c generalizing after with
@@ -362,28 +369,55 @@ theorem Stmt.regPeak_le_card_liveBefore_add_writesTotal (c : Stmt w)
 
 /-! ## The straight-line corollary: peak ≤ live-ins + running time -/
 
-/-- For straight-line code the register-writing leaf count is bounded by the
-unit-model static time: every register-writing leaf (`imm`/`mov`/`un`/`bin`/
-`memLen`/`memLoad`) costs exactly 1 in `CostModel.unit`, and every other leaf
-costs ≥ 0, including the 0-cost `memResizeI _ 0`, which writes no register and so
-is not counted. `Straight` excludes `ifNZ`/`whileNZ`/dynamic `memResize`, so no
-`max`/loop shapes arise. -/
-theorem Stmt.Straight.writesTotal_le_staticTime_unit {c : Stmt w} (h : c.Straight) :
-    c.writesTotal ≤ c.staticTime CostModel.unit := by
-  induction c with
-  | seq c₁ c₂ ih₁ ih₂ => exact Nat.add_le_add (ih₁ h.1) (ih₂ h.2)
-  | memResize | ifNZ | whileNZ => exact h.elim
-  | _ => simp [Stmt.writesTotal, Stmt.staticTime, CostModel.unit]
+/-- Answer registers beyond the first, summed over every call in the subtree: the
+register writes a call gets without paying time for them, a call being priced 1
+however many words it answers. -/
+def Stmt.extraAnswers : Stmt ι w → ℕ
+  | .seq c₁ c₂ => c₁.extraAnswers + c₂.extraAnswers
+  | .query _ dsts _ => dsts.length - 1
+  | .ifNZ _ t e => t.extraAnswers + e.extraAnswers
+  | .whileNZ g _ b => g.extraAnswers + b.extraAnswers
+  | _ => 0
 
-/-- Straight-line code: peak register pressure ≤ live-ins + running time. With
-nothing live at exit, the peak live-register count is bounded by the live-in count
-(registers read before ever being written, the program's inputs, which cost no time
-to produce) plus the exact unit-model running time. The liveness-side analogue of
+/-- Code whose calls all answer at most one word, query-free code in particular, has
+no extra answers. -/
+theorem Stmt.extraAnswers_eq_zero_of_queryFree {c : Stmt ι w} (h : c.QueryFree) :
+    c.extraAnswers = 0 := by
+  induction c with
+  | seq c₁ c₂ ih₁ ih₂ | ifNZ _ c₁ c₂ ih₁ ih₂ | whileNZ c₁ _ c₂ ih₁ ih₂ =>
+    simp [Stmt.extraAnswers, ih₁ h.1, ih₂ h.2]
+  | query => exact h.elim
+  | _ => rfl
+
+/-- For straight-line code the register-write count is bounded by the unit-model
+static time plus the extra answers: every register-writing leaf (`imm`/`mov`/`un`/
+`bin`/`memLen`/`memLoad`) costs exactly 1 in `CostModel.unit`, a call costs 1 and
+writes `1 + (its extra answers)` registers at most, and every other leaf costs ≥ 0,
+including the 0-cost `memResizeI _ 0`, which writes no register and so is not
+counted. `Straight` excludes `ifNZ`/`whileNZ`/dynamic `memResize`, so no `max`/loop
+shapes arise. -/
+theorem Stmt.Straight.writesTotal_le_staticTime_unit {c : Stmt ι w} (h : c.Straight) :
+    c.writesTotal ≤ c.staticTime CostModel.unit + c.extraAnswers := by
+  induction c with
+  | seq c₁ c₂ ih₁ ih₂ =>
+    have := ih₁ h.1
+    have := ih₂ h.2
+    simp only [Stmt.writesTotal, Stmt.staticTime, Stmt.extraAnswers]
+    omega
+  | memResize | ifNZ | whileNZ => exact h.elim
+  | query => simp only [Stmt.writesTotal, Stmt.staticTime, Stmt.extraAnswers]; omega
+  | _ => simp [Stmt.writesTotal, Stmt.staticTime, Stmt.extraAnswers, CostModel.unit]
+
+/-- Straight-line code: peak register pressure ≤ live-ins + running time (+ extra
+answers). With nothing live at exit, the peak live-register count is bounded by the
+live-in count (registers read before ever being written, the program's inputs, which
+cost no time to produce) plus the exact unit-model running time, plus the answer
+registers calls fill beyond their first. The liveness-side analogue of
 `Exec.peak_le_time`, read off the syntax alone. -/
-theorem Stmt.Straight.regPeak₀_le {c : Stmt w} (h : c.Straight) :
-    c.regPeak₀ ≤ (c.liveBefore ∅).card + c.staticTime CostModel.unit :=
+theorem Stmt.Straight.regPeak₀_le {c : Stmt ι w} (h : c.Straight) :
+    c.regPeak₀ ≤ (c.liveBefore ∅).card + c.staticTime CostModel.unit + c.extraAnswers :=
   (c.regPeak_le_card_liveBefore_add_writesTotal ∅).trans
-    (Nat.add_le_add_left h.writesTotal_le_staticTime_unit _)
+    (by have := h.writesTotal_le_staticTime_unit; omega)
 
 /-! ## The combined footprint: buffers + registers
 
@@ -394,19 +428,19 @@ register liveness is static information, not because they are free. `SpaceBound`
 packages the sum as the number a space claim should quote, so a buffers-only figure
 cannot masquerade as "the memory". -/
 
-/-- `SpaceBound C tape P c Q M`: from any state satisfying `P`, `c` terminates in a state
+/-- `SpaceBound S C P c Q M`: from any state satisfying `P`, `c` terminates in a state
 satisfying `Q` with total peak footprint at most `M`, dynamic buffer peak plus the
 inferred register peak `c.regPeak₀`. The buffer side is an ordinary `SpaceTriple`,
 the register side a compile-time constant of the code. -/
-def SpaceBound (C : CostModel) (tape : RandomTape w) (P : State w → Prop) (c : Stmt w)
+def SpaceBound (S : OSpec ι) (C : CostModel) (P : State w → Prop) (c : Stmt ι w)
     (Q : State w → Prop) (M : ℤ) : Prop :=
-  ∃ D Mbuf : ℤ, SpaceTriple C tape P c Q D Mbuf ∧ Mbuf + (c.regPeak₀ : ℤ) ≤ M
+  ∃ D Mbuf : ℤ, SpaceTriple S C P c Q D Mbuf ∧ Mbuf + (c.regPeak₀ : ℤ) ≤ M
 
 /-- Intro rule for `SpaceBound`: a buffer-side `SpaceTriple` plus the register
 peak, summed. -/
 theorem SpaceTriple.spaceBound {C : CostModel} {P Q : State w → Prop}
-    {c : Stmt w} {D Mbuf M : ℤ} (h : SpaceTriple C tape P c Q D Mbuf)
-    (hM : Mbuf + (c.regPeak₀ : ℤ) ≤ M) : SpaceBound C tape P c Q M :=
+    {c : Stmt ι w} {D Mbuf M : ℤ} (h : SpaceTriple S C P c Q D Mbuf)
+    (hM : Mbuf + (c.regPeak₀ : ℤ) ≤ M) : SpaceBound S C P c Q M :=
   ⟨D, Mbuf, h, hM⟩
 
 /-! ### Time ≥ total memory, on the straight fragment
@@ -420,7 +454,7 @@ disjoint, a resize writing no register, so the two space summands fit inside a
 `memResizeI` immediate (the dynamic `memResize` is excluded from `Stmt.Straight`,
 where this bound is used). On straight code it bounds the peak of every
 execution (`Exec.straight_peak_le_allocTotal`). -/
-def Stmt.allocTotal : Stmt w → ℕ
+def Stmt.allocTotal : Stmt ι w → ℕ
   | .seq c₁ c₂ => c₁.allocTotal + c₂.allocTotal
   | .memResizeI _ n => n.toNat
   | .ifNZ _ t e => t.allocTotal + e.allocTotal
@@ -429,8 +463,8 @@ def Stmt.allocTotal : Stmt w → ℕ
 
 /-- On straight-line code the buffer peak never exceeds the total immediate
 resize length: a syntactic bound, in any cost model. -/
-theorem Exec.straight_peak_le_allocTotal {C : CostModel} {c : Stmt w}
-    {s s' : State w} {t : ℕ} {d p : ℤ} (h : Exec C tape c s s' t d p)
+theorem Exec.straight_peak_le_allocTotal {C : CostModel} {c : Stmt ι w}
+    {s s' : State w} {τ : Transcript ι w} {t : ℕ} {d p : ℤ} (h : Exec S C c s τ s' t d p)
     (hs : c.Straight) : p ≤ (c.allocTotal : ℤ) := by
   induction h with
   | seq h₁ h₂ ih₁ ih₂ =>
@@ -446,30 +480,37 @@ theorem Exec.straight_peak_le_allocTotal {C : CostModel} {c : Stmt w}
 
 /-- Straight-line accounting is disjoint: the allocation words and the
 register-writing leaves are covered by *different* instructions, so their
-charges add up inside the unit-model static time. -/
-theorem Stmt.Straight.allocTotal_add_writesTotal_le_staticTime_unit {c : Stmt w}
+charges add up inside the unit-model static time (plus the extra answers). -/
+theorem Stmt.Straight.allocTotal_add_writesTotal_le_staticTime_unit {c : Stmt ι w}
     (h : c.Straight) :
-    c.allocTotal + c.writesTotal ≤ c.staticTime CostModel.unit := by
+    c.allocTotal + c.writesTotal ≤ c.staticTime CostModel.unit + c.extraAnswers := by
   induction c with
   | seq c₁ c₂ ih₁ ih₂ =>
     have := ih₁ h.1
     have := ih₂ h.2
-    simp only [Stmt.allocTotal, Stmt.writesTotal, Stmt.staticTime]
+    simp only [Stmt.allocTotal, Stmt.writesTotal, Stmt.staticTime, Stmt.extraAnswers]
     omega
   | memResize | ifNZ | whileNZ => exact h.elim
-  | _ => simp [Stmt.allocTotal, Stmt.writesTotal, Stmt.staticTime, CostModel.unit]
+  | query =>
+    simp only [Stmt.allocTotal, Stmt.writesTotal, Stmt.staticTime, Stmt.extraAnswers]
+    omega
+  | _ =>
+    simp [Stmt.allocTotal, Stmt.writesTotal, Stmt.staticTime, Stmt.extraAnswers,
+      CostModel.unit]
 
-/-- Straight-line code: total footprint ≤ live-ins + running time. Buffer peak `p`
-plus the inferred register peak `regPeak₀` is bounded by the live-in count plus the
-*single* unit-model running time `t`. The buffer words are covered by the per-word
+/-- Straight-line code: total footprint ≤ live-ins + running time (+ extra answers).
+Buffer peak `p` plus the inferred register peak `regPeak₀` is bounded by the live-in
+count plus the *single* unit-model running time `t`, plus the answer registers calls
+fill beyond their first. The buffer words are covered by the per-word
 allocation charges (`Exec.straight_peak_le_allocTotal`), the registers beyond the
 live-ins by their first-write instructions
 (`Stmt.regPeak_le_card_liveBefore_add_writesTotal`), and the two instruction sets
 are disjoint (`Stmt.Straight.allocTotal_add_writesTotal_le_staticTime_unit`), so the
 sum fits in `t`, not `2t`. -/
-theorem Exec.straight_total_footprint_le {c : Stmt w} {s s' : State w} {t : ℕ}
-    {d p : ℤ} (hexec : Exec CostModel.unit tape c s s' t d p) (h : c.Straight) :
-    p + (c.regPeak₀ : ℤ) ≤ ((c.liveBefore ∅).card + t : ℤ) := by
+theorem Exec.straight_total_footprint_le {c : Stmt ι w} {s s' : State w}
+    {τ : Transcript ι w} {t : ℕ} {d p : ℤ} (hexec : Exec S CostModel.unit c s τ s' t d p)
+    (h : c.Straight) :
+    p + (c.regPeak₀ : ℤ) ≤ ((c.liveBefore ∅).card + t + c.extraAnswers : ℤ) := by
   have h1 := hexec.straight_peak_le_allocTotal h
   have h2 := c.regPeak_le_card_liveBefore_add_writesTotal ∅
   have h3 := h.allocTotal_add_writesTotal_le_staticTime_unit
@@ -490,7 +531,7 @@ the program names. -/
 
 /-- info: 6 -/
 #guard_msgs in
-#eval (Examples.SumBuf.code (w := 64) 0).regPeak₀
+#eval (Examples.SumBuf.code (ι := Empty) (w := 64) 0).regPeak₀
 
 /- The inferred live-*in* set of `SumBuf.code` is `{4, 5}`, an artifact of the loop
 widening: `r4`/`r5` are read somewhere in the body, so the analysis assumes an
@@ -499,7 +540,7 @@ writes them first, and a fixpoint analysis would infer `∅`. -/
 
 /-- info: [4, 5] -/
 #guard_msgs in
-#eval ((Examples.SumBuf.code (w := 64) 0).liveBefore ∅).sort (· ≤ ·)
+#eval ((Examples.SumBuf.code (ι := Empty) (w := 64) 0).liveBefore ∅).sort (· ≤ ·)
 
 /- `ScopedSumSq.code` (`3² + 4²`, five registers named): inferred peak 2, since each
 stage's scratch is dead the moment its `mul` consumes it, so at most two *values*
@@ -508,17 +549,27 @@ result, stage-2 scratch and stage-2 result as coexisting names. -/
 
 /-- info: 2 -/
 #guard_msgs in
-#eval Examples.ScopedSumSq.code.regPeak₀
+#eval (Examples.ScopedSumSq.code (ι := Empty)).regPeak₀
 
 /-- A temp dying early, hand-written: 4 registers are *named* (`r0`-`r3`), but
 `r0`/`r1` die at the first `add` and `r2` is consumed by the last instruction,
 so at most 2 are ever live at once: peak below registers mentioned. -/
-def tempDies : Stmt 64 :=
+def tempDies : Stmt ι 64 :=
   .imm 0 1 ;; .imm 1 2 ;; .bin .add 2 0 1 ;; .bin .add 2 2 2 ;; .un .isZero 3 2
 
 /-- info: 2 -/
 #guard_msgs in
-#eval tempDies.regPeak₀
+#eval (tempDies (ι := Empty)).regPeak₀
+
+/-- An oracle call reads its arguments and writes its answers: `r2, r3 ← H(r0, r1)`
+then `r4 ← r2 + r3`. The live-ins are the call's arguments, the peak is 2, and the
+second answer register is the one write the call gets without paying time for it. -/
+def hashThenAdd : Stmt Unit 64 := .query () [2, 3] [0, 1] ;; .bin .add 4 2 3
+
+/-- info: ([0, 1], 2, 1) -/
+#guard_msgs in
+#eval ((hashThenAdd.liveBefore ∅).sort (· ≤ ·), hashThenAdd.regPeak₀,
+  hashThenAdd.extraAnswers)
 
 /-! ### Combined (`SpaceBound`) statements for the examples
 
@@ -527,34 +578,43 @@ register peak: the total a space claim should quote. -/
 
 /-- `ScopedSumSq`: buffer peak 0 + register peak 2 = total 2. -/
 theorem ScopedSumSq.total_space {C : CostModel} :
-    SpaceBound C RandomTape.zero (fun _ => True) Examples.ScopedSumSq.code (fun _ => True) 2 :=
-  Examples.ScopedSumSq.space_spec.spaceBound (by decide)
+    SpaceBound S C (fun _ => True) Examples.ScopedSumSq.code (fun _ => True) 2 :=
+  Examples.ScopedSumSq.space_spec.spaceBound
+    (by have : (Examples.ScopedSumSq.code (ι := ι)).regPeak₀ = 2 := rfl
+        omega)
 
 /-- `SumBuf` (on buffer 0): buffer peak 0 + register peak 6 = total 6, alongside its
 linear time bound. -/
 theorem SumBuf.total_space {C : CostModel} (arr : Array (Word 64))
     (hsz : arr.size < 2 ^ 64) :
-    SpaceBound C RandomTape.zero (fun s => s.bufs 0 = arr) (Examples.SumBuf.code 0)
+    SpaceBound S C (fun s => s.bufs 0 = arr) (Examples.SumBuf.code 0)
       (fun s => s.regs 0 = Examples.SumBuf.sumTo arr arr.size) 6 :=
-  (Examples.SumBuf.spec 0 arr hsz).space.spaceBound (by decide)
+  (Examples.SumBuf.spec 0 arr hsz).space.spaceBound
+    (by have : (Examples.SumBuf.code (ι := ι) (w := 64) 0).regPeak₀ = 6 := rfl
+        omega)
 
 /-- `ScratchLoop` (on buffer 0): buffer peak 1 + register peak 5 = total 6,
 independent of the trip count: memory reuse in the buffer summand, static inference
 in the register summand. -/
 theorem ScratchLoop.total_space {C : CostModel} (n : ℕ) (hn : n < 2 ^ 64) :
-    SpaceBound C RandomTape.zero (fun s => s.regs 2 = BitVec.ofNat 64 n)
+    SpaceBound S C (fun s => s.regs 2 = BitVec.ofNat 64 n)
       (Examples.ScratchLoop.code 0)
       (fun s => s.bufs 0 = #[]) 6 :=
-  (Examples.ScratchLoop.spec 0 n hn (by decide)).space.spaceBound (by decide)
+  (Examples.ScratchLoop.spec 0 n hn (by decide)).space.spaceBound
+    (by have : (Examples.ScratchLoop.code (ι := ι) (w := 64) 0).regPeak₀ = 5 := by
+          simp only [Examples.ScratchLoop.code, Stmt.regPeak₀, Stmt.regPeak, Stmt.liveBefore,
+            Stmt.readsSet, Stmt.writesSet, Stmt.usesSet]
+          decide
+        omega)
 
 /-- `Iota` (on buffer 0): buffer peak `n` + register peak 4 = total `n + 4`, the one
 genuinely linear-space example. -/
 theorem Iota.total_space {C : CostModel} (n : ℕ) (hn : n < 2 ^ 64) :
-    SpaceBound C RandomTape.zero (fun s => s.regs 2 = BitVec.ofNat 64 n)
+    SpaceBound S C (fun s => s.regs 2 = BitVec.ofNat 64 n)
       (Examples.Iota.code 0)
       (fun s => s.bufs 0 = Examples.Iota.iotaTo 64 n) ((n : ℤ) + 4) :=
   (Examples.Iota.spec 0 n hn).space.spaceBound
-    (by have : (Examples.Iota.code (w := 64) 0).regPeak₀ = 4 := by decide
+    (by have : (Examples.Iota.code (ι := ι) (w := 64) 0).regPeak₀ = 4 := rfl
         omega)
 
 /- `nestedB` (`3² + 3²`, 3 names): inferred peak 1, each value dying at the
@@ -563,7 +623,7 @@ instruction producing its successor. With its buffers-only profile (0, 0), total
 
 /-- info: 1 -/
 #guard_msgs in
-#eval (Build.build Examples.nestedB).2.regPeak₀
+#eval (Build.build (Examples.nestedB (ι := Empty))).2.regPeak₀
 
 /- `pairProg` (the array-of-pairs demo, 34 register names): inferred peak 3. With
 its buffer peak 4 (`pairDemo` pin in `Examples.lean`), total 7, against the 38 a
@@ -571,6 +631,6 @@ name count would give. -/
 
 /-- info: 3 -/
 #guard_msgs in
-#eval Examples.pairProg.2.regPeak₀
+#eval (Examples.pairProg (ι := Empty)).2.regPeak₀
 
 end Caliper

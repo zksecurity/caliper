@@ -21,10 +21,14 @@ We hope for Caliper to become the "yardstick" by which we can compare "real worl
 
 ## Randomized Computation
 
-Caliper supports randomized computation, the `rand` instruction samples a uniformly random word.
+Caliper programs can call oracles: a `query` instruction sends argument registers to a port of an oracle interface and writes the answer words to destination registers, at a cost of exactly one time unit.
+Oracles are computationally magic: whatever an implementation computes or stores is free beyond the unit call.
+Implementations are stateful randomized Lean functions: a uniform sampler, a fixed tape, a lazily sampled random oracle, a real hash.
+Randomness is one oracle, the tape port: a draw `Stmt.rand d` is one call to it, and under the uniform implementation it returns a uniformly random word.
 Using randomized computation means that the running time is now modelled as a probability mass function (PMF),
-mapping each running time (a natrual) to it's probability.
-Deterministic Caliper programs are simply Caliper programs with a fixed (all-zero) random tape and the PMF is then just a point distribution.
+mapping each running time (a natural number, or ∞ for the mass that faults, diverges or aborts) to its probability.
+A program that calls no oracle runs the same against every implementation, and its runtime PMF is a point distribution.
+Adversaries are Caliper code too: an extractor is a Caliper program that answers an adversary's calls with its own code (linking) and rewinds it by running it again.
 
 
 ## Correspondence to RISC-V
@@ -33,7 +37,7 @@ A Caliper program can easily be translated into RISC-V assembly.
 The only requirements are:
 
 - Register allocation and liveness analysis: Caliper has an infinite number of registers (each of which "cost" 1 memory), while the real CPU has a finite number of registers.
-- Supplying random words: the abstract `rand` price models a tape read. The current RV64 test backend rejects `rand`; it needs a tape-input implementation before lowering randomized programs.
+- Supplying oracle answers: a call costs one unit whatever the oracle computes. A concrete oracle needs its own routine, or is linked in as Caliper code and then costs what that code costs; an ideal oracle (the uniform tape, a random oracle) has no lowering. The current RV64 test backend rejects every `query`, tape draws included.
 - Implementing a heap: Caliper can resize (a zero-filling realloc: allocate, grow, shrink, free) arrays of words of variable size, hence a heap must be implemented.
 
 Overall the goal of Caliper is that if a Caliper program can be proven to have computational cost $n$, 

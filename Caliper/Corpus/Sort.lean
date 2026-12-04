@@ -18,7 +18,7 @@ namespace Caliper.Corpus
 
 open Caliper
 
-variable {w : ℕ}
+variable {ι : Type} {S : OSpec ι} {w : ℕ}
 
 /-! ## Insertion sort -/
 
@@ -44,7 +44,7 @@ since at `j = 0` the index `j - 1` wraps and has no `Exec` rule. The `ifNZ`'s el
 branch is `skip`, leaving the flag 0, and the body reuses the guard's loaded
 elements (`r6`/`r7`) for the swap.
 -/
-def code (b : BufId) : Stmt w :=
+def code (b : BufId) : Stmt ι w :=
   .memLen 1 b ;;
   .imm 0 1 ;;
   .whileNZ (.bin .ult 2 0 1) 2
@@ -68,7 +68,7 @@ def code (b : BufId) : Stmt w :=
 
 /-- Sort a length-6 buffer, returning `(contents, time, net, peak)`. -/
 def runOn (arr : Array (Word 64)) : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 100000 (code 0)
+  (runPure .unit 100000 (code 0)
       { State.init 64 with
         bufs := fun b => if b = 0 then arr else #[] }).map
     fun (s, t, d, p) => (s.bufs 0, t, d, p)
@@ -90,7 +90,7 @@ def runOn (arr : Array (Word 64)) : Option (Array (Word 64) × ℕ × ℤ × ℤ
 
 /-- info: 9 -/
 #guard_msgs in
-#eval (code (w := 64) 0).regPeak₀
+#eval (code (ι := Empty) (w := 64) 0).regPeak₀
 
 end InsertionSort
 
@@ -102,7 +102,7 @@ open Build in
 /-- `C[i][j] = Σₖ A[3i+k] · B[3k+j]`, row-major, written entirely in the
 builder surface: three nested `while_` loops, index arithmetic as compound
 expressions, results stored into `c` at `3i + j`. -/
-def matmulB (a b c : Buf w) : Build w Unit := do
+def matmulB (a b c : Buf w) : Build ι w Unit := do
   let i ← var 0
   while_ (var ((i : Exp w) .< 3)) do
     let j ← var 0
@@ -120,7 +120,7 @@ def matmulB (a b c : Buf w) : Build w Unit := do
 
 /-- The full program: resize the result buffer (buffer 2) to 9 words (immediate
 length, statically priced), then multiply buffers 0 and 1 into it. -/
-def prog : Stmt 64 :=
+def prog : Stmt ι 64 :=
   (Build.build (w := 64) do
     Build.emit (.memResizeI 2 9)
     matmulB ⟨0⟩ ⟨1⟩ ⟨2⟩).2
@@ -134,7 +134,7 @@ def prog : Stmt 64 :=
 `(result, time, net, peak)`, memory (9, 9): the result buffer, charged once at its
 immediate resize. -/
 def demo : Option (Array (Word 64) × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 100000 prog
+  (runPure .unit 100000 prog
       { State.init 64 with
         bufs := fun b =>
           if b = 0 then #[1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -153,7 +153,7 @@ alive across the loop heads, so nearly all of the builder's temporaries
 count toward the peak here. -/
 /-- info: 25 -/
 #guard_msgs in
-#eval prog.regPeak₀
+#eval (prog (ι := Empty)).regPeak₀
 
 end MatMul3
 

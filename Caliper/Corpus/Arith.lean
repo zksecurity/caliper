@@ -24,7 +24,7 @@ namespace Caliper.Corpus
 
 open Caliper
 
-variable {w : ℕ}
+variable {ι : Type} {S : OSpec ι} {w : ℕ}
 
 /-! ## Dot product -/
 
@@ -39,7 +39,7 @@ Registers: `r0` accumulator, `r1` index, `r2` length, `r3` loop flag,
 `r4`/`r5` elements, `r6` product, `r7` the constant 1. Read-only on both buffers, so
 no separation fact is needed and the two buffer names may even coincide.
 -/
-def code (xs ys : BufId) : Stmt w :=
+def code (xs ys : BufId) : Stmt ι w :=
   .imm 0 0 ;;
   .imm 1 0 ;;
   .memLen 2 xs ;;
@@ -80,10 +80,10 @@ def timeBound (C : CostModel) (n : ℕ) : ℕ :=
 (0, 0), for any cost model. -/
 theorem spec {C : CostModel} (xs ys : BufId) (aX aY : Array (Word w))
     (hsz : aX.size < 2 ^ w) (hlen : aY.size = aX.size) :
-    Triple C Caliper.RandomTape.zero (fun s => s.bufs xs = aX ∧ s.bufs ys = aY) (code xs ys)
+    Triple S C (fun s => s.bufs xs = aX ∧ s.bufs ys = aY) (code xs ys)
       (fun s => s.regs 0 = dotTo aX aY aX.size)
       (timeBound C aX.size) 0 0 := by
-  have hguard : ∀ k, Triple C Caliper.RandomTape.zero (Inv xs ys aX aY k) (.bin .ult 3 1 2)
+  have hguard : ∀ k, Triple S C (Inv xs ys aX aY k) (.bin .ult 3 1 2)
       (InvG xs ys aX aY k) (C.bin .ult) 0 0 := by
     intro k
     apply Triple.bin
@@ -99,7 +99,7 @@ theorem spec {C : CostModel} (xs ys : BufId) (aX aY : Array (Word w))
     rintro k s ⟨⟨hbx, hby, hn, hik, hacc⟩, hflag⟩ hnz
     have hlt := cond_of_flag_ne hflag hnz
     exact ⟨k - 1, by omega⟩
-  have hbody : ∀ k, Triple C Caliper.RandomTape.zero (fun s => InvG xs ys aX aY (k + 1) s ∧ s.regs 3 ≠ 0)
+  have hbody : ∀ k, Triple S C (fun s => InvG xs ys aX aY (k + 1) s ∧ s.regs 3 ≠ 0)
       (.memLoad 4 xs 1 ;; .memLoad 5 ys 1 ;; .bin .mul 6 4 5 ;;
        .bin .add 0 0 6 ;; .imm 7 1 ;; .bin .add 1 1 7)
       (Inv xs ys aX aY k)
@@ -125,15 +125,15 @@ theorem spec {C : CostModel} (xs ys : BufId) (aX aY : Array (Word w))
     · simp [-BitVec.toNat_add, hbx, hby]
       rw [toNat_add_ofNat_one hlt hsz]
       simp [dotTo, hlt, hlt.trans_le hlen.ge, hacc]
-  have h1 : Triple C Caliper.RandomTape.zero (fun s => s.bufs xs = aX ∧ s.bufs ys = aY) (.imm 0 0)
+  have h1 : Triple S C (fun s => s.bufs xs = aX ∧ s.bufs ys = aY) (.imm 0 0)
       (fun s => s.bufs xs = aX ∧ s.bufs ys = aY ∧ s.regs 0 = 0) C.imm 0 0 :=
     Triple.imm fun s hs => by simp [hs.1, hs.2]
-  have h2 : Triple C Caliper.RandomTape.zero (fun s => s.bufs xs = aX ∧ s.bufs ys = aY ∧ s.regs 0 = 0)
+  have h2 : Triple S C (fun s => s.bufs xs = aX ∧ s.bufs ys = aY ∧ s.regs 0 = 0)
       (.imm 1 0)
       (fun s => s.bufs xs = aX ∧ s.bufs ys = aY ∧ s.regs 0 = 0 ∧ s.regs 1 = 0)
       C.imm 0 0 :=
     Triple.imm fun s hs => by simp [hs.1, hs.2.1, hs.2.2]
-  have h3 : Triple C Caliper.RandomTape.zero
+  have h3 : Triple S C
       (fun s => s.bufs xs = aX ∧ s.bufs ys = aY ∧ s.regs 0 = 0 ∧ s.regs 1 = 0)
       (.memLen 2 xs) (Inv xs ys aX aY aX.size) C.memLen 0 0 := by
     apply Triple.memLen
@@ -158,7 +158,7 @@ theorem spec {C : CostModel} (xs ys : BufId) (aX aY : Array (Word w))
 /-- `⟨1,2,3⟩ · ⟨4,5,6⟩ = 32`: `(value, time, net, peak)`, with time
 `29 = timeBound .unit 3`, an instance of `spec`. -/
 def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 1000 (code 0 1)
+  (runPure .unit 1000 (code 0 1)
       { State.init 64 with
         bufs := fun b => if b = 0 then #[1, 2, 3] else if b = 1 then #[4, 5, 6] else #[] }).map
     fun (s, t, d, p) => (s.regs 0, t, d, p)
@@ -169,7 +169,7 @@ def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
 
 /-- info: 8 -/
 #guard_msgs in
-#eval (code (w := 64) 0 1).regPeak₀
+#eval (code (ι := Empty) (w := 64) 0 1).regPeak₀
 
 end DotProduct
 
@@ -185,7 +185,7 @@ while (b != 0) { t = a % b; a = b; b = t; }
 lands in `r0`. The trip count is data-dependent; the termination measure of
 the proof is the *value* of `r1`, which `a % b < b` strictly decreases.
 -/
-def code : Stmt w :=
+def code : Stmt ι w :=
   .whileNZ (.un .isNonZero 2 1) 2
     (.bin .umod 3 0 1 ;;
      .mov 0 1 ;;
@@ -196,7 +196,7 @@ open Build in
 registers declared (r0 and r1, which the caller preloads), then a structured `while`
 with an expression guard. The `#eval` below pins that the sugar compiles to exactly
 the hand-written core code. -/
-def gcdB : Build w Unit := do
+def gcdB : Build ι w Unit := do
   let a ← Build.input
   let b ← Build.input
   Build.while_ (Build.var (.un .isNonZero (b : Exp w))) do
@@ -206,7 +206,7 @@ def gcdB : Build w Unit := do
 
 /-- info: true -/
 #guard_msgs in
-#eval (Build.build (gcdB (w := 64))).2 == code
+#eval (Build.build (gcdB (ι := Empty) (w := 64))).2 == code
 
 /-- Loop invariant: the gcd of the register pair is pinned to the input gcd,
 and `r1` (the strictly decreasing value) is bounded by the measure `k`. -/
@@ -229,10 +229,10 @@ is instantiated with the *value* of `r1`: each iteration replaces it by `a % b <
 `0 < w` keeps the flag readable, 1 being 0 in a 0-bit word. Time-only judgment; the
 memory side is below. -/
 theorem time_spec {C : CostModel} (hw : 0 < w) (a b : Word w) :
-    TimeTriple C Caliper.RandomTape.zero (fun s => s.regs 0 = a ∧ s.regs 1 = b) (code (w := w))
+    TimeTriple S C (fun s => s.regs 0 = a ∧ s.regs 1 = b) (code (w := w))
       (fun s => (s.regs 0).toNat = Nat.gcd a.toNat b.toNat)
       (timeBound C b.toNat) := by
-  have hguard : ∀ k, TimeTriple C Caliper.RandomTape.zero (Inv a b k) (.un .isNonZero 2 1)
+  have hguard : ∀ k, TimeTriple S C (Inv a b k) (.un .isNonZero 2 1)
       (InvG a b k) (C.un .isNonZero) := by
     intro k
     -- the flag write leaves r0/r1 alone (definitionally), and the flag's
@@ -246,7 +246,7 @@ theorem time_spec {C : CostModel} (hw : 0 < w) (a b : Word w) :
       exact hnz hflag
     have := toNat_ne_zero hb
     exact ⟨k - 1, by omega⟩
-  have hbody : ∀ k, TimeTriple C Caliper.RandomTape.zero (fun (s : State w) => InvG a b (k + 1) s ∧ s.regs 2 ≠ 0)
+  have hbody : ∀ k, TimeTriple S C (fun (s : State w) => InvG a b (k + 1) s ∧ s.regs 2 ≠ 0)
       (.bin .umod 3 0 1 ;; .mov 0 1 ;; .mov 1 3)
       (Inv a b k) (C.bin .umod + (C.mov + C.mov)) := by
     rintro k s ⟨⟨⟨hg, hk⟩, hflag⟩, hnz⟩
@@ -288,7 +288,7 @@ theorem time_spec {C : CostModel} (hw : 0 < w) (a b : Word w) :
 /-- The full triple: the time proof above recombined, by determinism, with the free
 space triple, the code containing no allocation. -/
 theorem spec {C : CostModel} (hw : 0 < w) (a b : Word w) :
-    Triple C Caliper.RandomTape.zero (fun s => s.regs 0 = a ∧ s.regs 1 = b) (code (w := w))
+    Triple S C (fun s => s.regs 0 = a ∧ s.regs 1 = b) (code (w := w))
       (fun s => (s.regs 0).toNat = Nat.gcd a.toNat b.toNat)
       (timeBound C b.toNat) 0 0 :=
   (time_spec hw a b).and_space'
@@ -297,7 +297,7 @@ theorem spec {C : CostModel} (hw : 0 < w) (a b : Word w) :
 /-- `gcd 252 105 = 21` in 17 unit steps: 4 guard evaluations, the last seeing
 `b = 0`, and 3 bodies. An instance of `spec`. -/
 def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 1000 (code (w := 64))
+  (runPure .unit 1000 (code (ι := Empty) (w := 64))
       { State.init 64 with
         regs := fun r => if r = 0 then 252 else if r = 1 then 105 else 0 }).map
     fun (s, t, d, p) => (s.regs 0, t, d, p)
@@ -317,11 +317,11 @@ info: loop {
 }
 -/
 #guard_msgs in
-#eval IO.println (code (w := 64)).renderString
+#eval IO.println (code (ι := Empty) (w := 64)).renderString
 
 /-- info: 4 -/
 #guard_msgs in
-#eval (code (w := 64)).regPeak₀
+#eval (code (ι := Empty) (w := 64)).regPeak₀
 
 end Gcd
 
@@ -339,7 +339,7 @@ in place), `r1` exponent (shifted down), `r2` result, `r3` loop flag, `r4`
 the constant 1, `r5` the tested bit. The `ifNZ`'s else-branch is a genuine
 `skip`.
 -/
-def code : Stmt w :=
+def code : Stmt ι w :=
   .imm 2 1 ;;
   .whileNZ (.un .isNonZero 3 1) 3
     (.imm 4 1 ;;
@@ -352,7 +352,7 @@ def code : Stmt w :=
 exponent 13 = 0b1101 drives 4 iterations, 3 of them through the multiply branch, so
 the time is data-dependent. -/
 def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 1000 (code (w := 64))
+  (runPure .unit 1000 (code (ι := Empty) (w := 64))
       { State.init 64 with
         regs := fun r => if r = 0 then 3 else if r = 1 then 13 else 0 }).map
     fun (s, t, d, p) => (s.regs 2, t, d, p)
@@ -363,7 +363,7 @@ def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
 
 /-- info: 6 -/
 #guard_msgs in
-#eval (code (w := 64)).regPeak₀
+#eval (code (ι := Empty) (w := 64)).regPeak₀
 
 end BinExp
 
@@ -379,7 +379,7 @@ while (x != 0) { c += x & 1; x >>= 1; }
 Registers: `r0` the word being consumed, `r1` count, `r2` loop flag, `r3` the
 constant 1, `r4` the masked bit.
 -/
-def code : Stmt w :=
+def code : Stmt ι w :=
   .imm 1 0 ;;
   .whileNZ (.un .isNonZero 2 0) 2
     (.imm 3 1 ;;
@@ -390,7 +390,7 @@ def code : Stmt w :=
 /-- `popcount 0xDEADBEEF = 24`: `(count, time, net, peak)`, 32 iterations, the
 position of the highest set bit. -/
 def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
-  (run .unit Caliper.RandomTape.zero 1000 (code (w := 64))
+  (runPure .unit 1000 (code (ι := Empty) (w := 64))
       { State.init 64 with
         regs := fun r => if r = 0 then 0xDEADBEEF else 0 }).map
     fun (s, t, d, p) => (s.regs 1, t, d, p)
@@ -401,7 +401,7 @@ def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
 
 /-- info: 5 -/
 #guard_msgs in
-#eval (code (w := 64)).regPeak₀
+#eval (code (ι := Empty) (w := 64)).regPeak₀
 
 end Popcount
 
@@ -419,7 +419,7 @@ Branch-free, so `staticTime?` prices it exactly, including at `b = 0`, where Cal
 defines `a / 0 = 0` and `a % 0 = a`, making the recomposition identity hold there
 too.
 -/
-def code : Stmt w :=
+def code : Stmt ι w :=
   .bin .udiv 2 0 1 ;;
   .bin .umod 3 0 1 ;;
   .bin .mul 4 2 1 ;;
@@ -430,12 +430,12 @@ def code : Stmt w :=
 /- The exact static time: 6 unit instructions, on every input. -/
 /-- info: some 6 -/
 #guard_msgs in
-#eval (code (w := 64)).staticTime? .unit
+#eval (code (ι := Empty) (w := 64)).staticTime? .unit
 
 /-- `a = 2^64 - 1`, `b = 10`: `(q, r, ok, mulhi)`, with the identity flag 1 and the
 widening product's high word 9. -/
 def demo : Option (Word 64 × Word 64 × Word 64 × Word 64) :=
-  (run .unit Caliper.RandomTape.zero 100 (code (w := 64))
+  (runPure .unit 100 (code (ι := Empty) (w := 64))
       { State.init 64 with
         regs := fun r => if r = 0 then 0xFFFFFFFFFFFFFFFF else if r = 1 then 10 else 0 }).map
     fun (s, _, _, _) => (s.regs 2, s.regs 3, s.regs 5, s.regs 6)
@@ -448,7 +448,7 @@ def demo : Option (Word 64 × Word 64 × Word 64 × Word 64) :=
 recomposition identity still holds. RISC-V's `DIVU` returns all-ones here, so the
 lowering bridges that; `REMU` already matches. -/
 def demoZero : Option (Word 64 × Word 64 × Word 64) :=
-  (run .unit Caliper.RandomTape.zero 100 (code (w := 64))
+  (runPure .unit 100 (code (ι := Empty) (w := 64))
       { State.init 64 with regs := fun r => if r = 0 then 5 else 0 }).map
     fun (s, _, _, _) => (s.regs 2, s.regs 3, s.regs 5)
 
@@ -458,7 +458,7 @@ def demoZero : Option (Word 64 × Word 64 × Word 64) :=
 
 /-- info: 4 -/
 #guard_msgs in
-#eval (code (w := 64)).regPeak₀
+#eval (code (ι := Empty) (w := 64)).regPeak₀
 
 end DivMod
 
@@ -471,7 +471,7 @@ Branchless minimum: `min(a, b) = b ^ ((a ^ b) & -(a ≤ b))`. Registers:
 `r0` = `a`, `r1` = `b`, `r2` the `ule` flag, `r3` its arithmetic negation
 (all-ones mask iff `a ≤ b`), `r4` scratch, `r5` the minimum.
 -/
-def minCode : Stmt w :=
+def minCode : Stmt ι w :=
   .bin .ule 2 0 1 ;;
   .un .neg 3 2 ;;
   .bin .xor 4 0 1 ;;
@@ -480,14 +480,14 @@ def minCode : Stmt w :=
 
 /-- info: some 5 -/
 #guard_msgs in
-#eval (minCode (w := 64)).staticTime? .unit
+#eval (minCode (ι := Empty) (w := 64)).staticTime? .unit
 
 /-- `min(1000, 37) = 37` and `min(37, 1000) = 37`: the two orders cost the same 5
 instructions, straight-line code being constant-time by construction. -/
 def minDemo : Option (Word 64 × Word 64) := do
-  let (s₁, _, _, _) ← run .unit Caliper.RandomTape.zero 100 (minCode (w := 64))
+  let (s₁, _, _, _) ← runPure .unit 100 (minCode (ι := Empty) (w := 64))
     { State.init 64 with regs := fun r => if r = 0 then 1000 else if r = 1 then 37 else 0 }
-  let (s₂, _, _, _) ← run .unit Caliper.RandomTape.zero 100 (minCode (w := 64))
+  let (s₂, _, _, _) ← runPure .unit 100 (minCode (ι := Empty) (w := 64))
     { State.init 64 with regs := fun r => if r = 0 then 37 else if r = 1 then 1000 else 0 }
   return (s₁.regs 5, s₂.regs 5)
 
@@ -500,7 +500,7 @@ Power-of-two test: `x != 0 && (x & (x - 1)) == 0`, branch-free. Registers:
 `r0` = `x`, `r1` the constant 1, `r2` = `x - 1`, `r3` = `x & (x - 1)`,
 `r4` its zero flag, `r5` the verdict.
 -/
-def isPow2Code : Stmt w :=
+def isPow2Code : Stmt ι w :=
   .imm 1 1 ;;
   .bin .sub 2 0 1 ;;
   .bin .and 3 0 2 ;;
@@ -511,7 +511,7 @@ def isPow2Code : Stmt w :=
 /-- `(isPow2 64, isPow2 96, isPow2 0)` = `(1, 0, 0)`. -/
 def isPow2Demo : Option (Word 64 × Word 64 × Word 64) := do
   let go (x : Word 64) : Option (Word 64) :=
-    (run .unit Caliper.RandomTape.zero 100 (isPow2Code (w := 64))
+    (runPure .unit 100 (isPow2Code (ι := Empty) (w := 64))
       { State.init 64 with regs := fun r => if r = 0 then x else 0 }).map
       fun (s, _, _, _) => s.regs 5
   return (← go 64, ← go 96, ← go 0)
@@ -527,7 +527,7 @@ Pack two 32-bit halves and check the round trip:
 word, `r5` the recovered half, `r6` the `ne` flag, `r7` its complement
 (all-ones iff the round trip held).
 -/
-def packCode : Stmt w :=
+def packCode : Stmt ι w :=
   .imm 2 32 ;;
   .bin .shl 3 0 2 ;;
   .bin .or 4 3 1 ;;
@@ -537,7 +537,7 @@ def packCode : Stmt w :=
 
 /-- `(packed, ok')` for `hi = 0xDEAD`, `lo = 0xBEEF`. -/
 def packDemo : Option (Word 64 × Word 64) :=
-  (run .unit Caliper.RandomTape.zero 100 (packCode (w := 64))
+  (runPure .unit 100 (packCode (ι := Empty) (w := 64))
       { State.init 64 with
         regs := fun r => if r = 0 then 0xDEAD else if r = 1 then 0xBEEF else 0 }).map
     fun (s, _, _, _) => (s.regs 4, s.regs 7)
@@ -548,11 +548,11 @@ def packDemo : Option (Word 64 × Word 64) :=
 
 /-- info: some 6 -/
 #guard_msgs in
-#eval (packCode (w := 64)).staticTime? .unit
+#eval (packCode (ι := Empty) (w := 64)).staticTime? .unit
 
 /-- info: 3 -/
 #guard_msgs in
-#eval (minCode (w := 64)).regPeak₀
+#eval (minCode (ι := Empty) (w := 64)).regPeak₀
 
 end BitTricks
 

@@ -1,207 +1,198 @@
 import Caliper.Core
 
 /-!
-# Deterministic execution against a word tape
+# The tape port and query-free code
 
-The input tape is immutable. Only `rand` advances its cursor, so an execution
-observes a finite prefix and can be replayed with any tape agreeing on that prefix.
+The random tape is one oracle interface (`TapeOp`, `tapeSpec`, `Stmt.rand`, in `Core.lean`).
+This module holds what remains of the old tape machinery once the tape cursor has left the
+machine state:
+
+* **Fixed tapes are deterministic implementations.** `tapeD tape` answers the tape port
+  with `tape pos` and advances its hidden cursor `pos`. Replaying a transcript moves the
+  cursor by exactly the number of draws (`replay_tapeD_cursor`), and a replay only
+  depends on the tape words it read (`replay_tapeD_withTape`, the old `Exec.withTape`).
+* **The tape draw as a rule.** `Exec.rand`: one draw from any interface giving the tape
+  port arity `0 → 1`; `run_rand`: the interpreter's draw against `tapeD`.
+* **Query-free code is oracle-independent.** Its runs have the empty transcript
+  (`Exec.transcript_nil_of_queryFree`, in `Core.lean`), so they are runs against every
+  interface (`Exec.respec_of_queryFree`), after any renaming (`Exec.mapO_of_queryFree`),
+  and against every implementation with the hidden state untouched
+  (`run_of_queryFree`). This replaces `RandomFree` and `withTape_of_randomFree`.
 -/
 
 namespace Caliper
 
-variable {w : ℕ} {C : CostModel} {tape : RandomTape w}
+variable {ι κ : Type} {w : ℕ} {S : OSpec ι} {C : CostModel}
 
-/-- Statements that never consume an input-tape word. -/
-def Stmt.RandomFree : Stmt w → Prop
-  | .rand _ => False
-  | .seq a b => a.RandomFree ∧ b.RandomFree
-  | .ifNZ _ a b => a.RandomFree ∧ b.RandomFree
-  | .whileNZ g _ b => g.RandomFree ∧ b.RandomFree
-  | _ => True
+/-! ## Fixed tapes -/
 
-instance instDecidableRandomFree : ∀ (c : Stmt w), Decidable c.RandomFree
-  | .rand _ => inferInstanceAs (Decidable False)
-  | .seq a b | .ifNZ _ a b =>
-    have := instDecidableRandomFree a
-    have := instDecidableRandomFree b
-    inferInstanceAs (Decidable (_ ∧ _))
-  | .whileNZ g _ b =>
-    have := instDecidableRandomFree g
-    have := instDecidableRandomFree b
-    inferInstanceAs (Decidable (_ ∧ _))
-  | .skip | .imm .. | .mov .. | .un .. | .bin .. | .memResize .. | .memResizeI ..
-    | .memLen .. | .memLoad .. | .memStore .. =>
-    inferInstanceAs (Decidable True)
+/-- An immutable, infinite word tape, the coin sequence of a fixed-tape run. -/
+abbrev RandomTape (w : ℕ) := ℕ → Word w
 
-/-- Programs cannot observe elapsed time: changing every instruction price
-preserves termination, the returned state, and both memory costs. -/
-theorem Exec.withCostModel {c : Stmt w} {s s' : State w} {t : ℕ} {d p : ℤ}
-    (h : Exec C tape c s s' t d p) (C' : CostModel) :
-    ∃ t', Exec C' tape c s s' t' d p := by
-  induction h with
-  | seq _ _ ih₁ ih₂ =>
-    obtain ⟨t₁, h₁⟩ := ih₁
-    obtain ⟨t₂, h₂⟩ := ih₂
-    exact ⟨_, .seq h₁ h₂⟩
-  | ifNZ_true hn _ ih =>
-    obtain ⟨t, h⟩ := ih
-    exact ⟨_, .ifNZ_true hn h⟩
-  | ifNZ_false hz _ ih =>
-    obtain ⟨t, h⟩ := ih
-    exact ⟨_, .ifNZ_false hz h⟩
-  | while_done _ hz ih =>
-    obtain ⟨t, h⟩ := ih
-    exact ⟨_, .while_done h hz⟩
-  | while_step _ hn _ _ ihg ihb ihl =>
-    obtain ⟨tg, hg⟩ := ihg
-    obtain ⟨tb, hb⟩ := ihb
-    obtain ⟨tl, hl⟩ := ihl
-    exact ⟨_, .while_step hg hn hb hl⟩
-  | skip => exact ⟨_, .skip⟩
-  | imm => exact ⟨_, .imm⟩
-  | rand => exact ⟨_, .rand⟩
-  | mov => exact ⟨_, .mov⟩
-  | un => exact ⟨_, .un⟩
-  | bin => exact ⟨_, .bin⟩
-  | memResize => exact ⟨_, .memResize⟩
-  | memResizeI => exact ⟨_, .memResizeI⟩
-  | memLen => exact ⟨_, .memLen⟩
-  | memLoad h => exact ⟨_, .memLoad h⟩
-  | memStore h => exact ⟨_, .memStore h⟩
+/-- A fixed tape for deterministic examples. -/
+def RandomTape.zero {w : ℕ} : RandomTape w := fun _ => 0
 
-/-- The input cursor never moves backwards. -/
-theorem Exec.tapePos_mono {c : Stmt w} {s s' : State w} {t : ℕ} {d p : ℤ}
-    (h : Exec C tape c s s' t d p) : s.tapePos ≤ s'.tapePos := by
-  induction h <;> simp_all -failIfUnchanged [State.setReg, State.setBuf, State.resizeBuf, State.readRandom] <;>
-    omega
+/-- A fixed tape as a deterministic implementation of the tape port: the hidden state is
+the cursor, each draw answers the word under it and advances it. -/
+def tapeD (tape : RandomTape w) : DImpl TapeOp ℕ w := fun _ _ pos => some ([tape pos], pos + 1)
 
-/-- Random-free programs leave the input cursor unchanged. -/
-theorem Exec.tapePos_eq_of_randomFree {c : Stmt w} {s s' : State w} {t : ℕ} {d p : ℤ}
-    (h : Exec C tape c s s' t d p) (hc : c.RandomFree) : s'.tapePos = s.tapePos := by
-  induction h <;> simp_all [Stmt.RandomFree, State.setReg, State.setBuf, State.resizeBuf]
+@[simp] theorem tapeD_apply (tape : RandomTape w) (o : TapeOp) (x : List (Word w)) (pos : ℕ) :
+    tapeD tape o x pos = some ([tape pos], pos + 1) := rfl
 
-/-- Every terminating derivation is returned by all sufficiently large fuels. -/
-theorem Exec.run_eventually {c : Stmt w} {s s' : State w} {t : ℕ} {d p : ℤ}
-    (h : Exec C tape c s s' t d p) :
-    ∃ n, ∀ f, n ≤ f → run C tape f c s = some (s', t, d, p) := by
-  induction h with
-  | seq _ _ ih₁ ih₂ =>
-    obtain ⟨n₁, ih₁⟩ := ih₁
-    obtain ⟨n₂, ih₂⟩ := ih₂
-    refine ⟨max n₁ n₂ + 1, ?_⟩
-    intro f hf
-    cases f with
-    | zero => omega
-    | succ f => simp [run, ih₁ f (by omega), ih₂ f (by omega)]
-  | ifNZ_true hn _ ih =>
-    obtain ⟨n, ih⟩ := ih
-    refine ⟨n + 1, ?_⟩
-    intro f hf
-    cases f with
-    | zero => omega
-    | succ f => simp only [run, ite_eq_right hn, ih f (by omega), Option.bind_eq_bind, Option.bind_some]
-  | ifNZ_false hz _ ih =>
-    obtain ⟨n, ih⟩ := ih
-    refine ⟨n + 1, ?_⟩
-    intro f hf
-    cases f with
-    | zero => omega
-    | succ f => simp [run, hz, ih f (by omega)]
-  | while_done _ hz ih =>
-    obtain ⟨n, ih⟩ := ih
-    refine ⟨n + 1, ?_⟩
-    intro f hf
-    cases f with
-    | zero => omega
-    | succ f => simp [run, hz, ih f (by omega)]
-  | while_step _ hn _ _ ihg ihb ihl =>
-    obtain ⟨ng, ihg⟩ := ihg
-    obtain ⟨nb, ihb⟩ := ihb
-    obtain ⟨nl, ihl⟩ := ihl
-    refine ⟨max ng (max nb nl) + 1, ?_⟩
-    intro f hf
-    cases f with
-    | zero => omega
-    | succ f => simp only [run, ihg f (by omega), Option.bind_eq_bind, Option.bind_some, ite_eq_right hn,
-        ihb f (by omega), ihl f (by omega)]
-  | _ =>
-    refine ⟨1, ?_⟩
-    intro f hf
-    cases f <;> simp_all [run]
+/-- The tape port of `TapeOp` is its only port. -/
+@[simp] theorem hasTape_tapeOp : (HasTape.tape : TapeOp) = .rand := rfl
 
-/-- Interpreter completeness for terminating executions. -/
-theorem run_complete {c : Stmt w} {s s' : State w} {t : ℕ} {d p : ℤ}
-    (h : Exec C tape c s s' t d p) : ∃ f, run C tape f c s = some (s', t, d, p) := by
-  obtain ⟨n, hn⟩ := h.run_eventually
-  exact ⟨n, hn n le_rfl⟩
+/-- Replaying one more draw: the recorded answer must be the word under the cursor. -/
+theorem replay_tapeD_cons (tape : RandomTape w) (pos : ℕ) (q : Query TapeOp w)
+    (τ : Transcript TapeOp w) :
+    (tapeD tape).replay pos (q :: τ) =
+      if [tape pos] = q.ans then (tapeD tape).replay (pos + 1) τ else none := rfl
 
-/-- Increasing fuel cannot change or lose a successful interpreter result. -/
-theorem run_mono {f g : ℕ} (hfg : f ≤ g) (c : Stmt w) (s : State w)
-    {result : State w × ℕ × ℤ × ℤ} (h : run C tape f c s = some result) :
-    run C tape g c s = some result := by
-  induction f generalizing g c s result with
-  | zero => simp [run] at h
-  | succ f ih =>
-    cases g with
-    | zero => omega
-    | succ g =>
-      have hfg' : f ≤ g := by omega
-      cases c with
-      | seq c₁ c₂ =>
-        simp only [run, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
-        obtain ⟨r₁, h₁, r₂, h₂, hr⟩ := h
-        exact ⟨r₁, ih hfg' _ _ h₁, r₂, ih hfg' _ _ h₂, hr⟩
-      | ifNZ r thn els =>
-        simp only [run] at h ⊢
-        split at h <;> rename_i hc
-        all_goals simp only [hc, ↓reduceIte, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
-        all_goals obtain ⟨r', hr', heq⟩ := h; exact ⟨r', ih hfg' _ _ hr', heq⟩
-      | whileNZ guard r body =>
-        simp only [run, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
-        obtain ⟨rg, hg, h⟩ := h
-        refine ⟨rg, ih hfg' _ _ hg, ?_⟩
-        split at h <;> rename_i hc
-        · simp only [hc, ↓reduceIte]; exact h
-        · simp only [hc, ↓reduceIte]
-          simp only [Option.bind_eq_some_iff] at h ⊢
-          obtain ⟨rb, hb, rl, hl, heq⟩ := h
-          exact ⟨rb, ih hfg' _ _ hb, rl, ih hfg' _ _ hl, heq⟩
-      | _ => exact h
+/-- A replay moves the cursor by exactly the number of draws: the old `tapePos`
+bookkeeping, now a fact about the implementation. -/
+theorem replay_tapeD_cursor {tape : RandomTape w} {pos pos' : ℕ} {τ : Transcript TapeOp w}
+    (h : (tapeD tape).replay pos τ = some pos') : pos' = pos + τ.length := by
+  induction τ generalizing pos with
+  | nil => cases h; rfl
+  | cons q τ ih =>
+    rw [replay_tapeD_cons] at h
+    split at h
+    · have := ih h
+      simp only [List.length_cons]
+      omega
+    · cases h
 
--- The wildcard arm covers constructors with and without fields, so `<;>` is needed for some
--- cases and flagged as unused on the others.
-set_option linter.unusedTactic false in
-/-- Only tape words consumed by the derivation can affect its outcome. -/
-theorem Exec.withTape {c : Stmt w} {s s' : State w} {t : ℕ} {d p : ℤ}
-    (h : Exec C tape c s s' t d p) (other : RandomTape w)
-    (agree : ∀ i, s.tapePos ≤ i → i < s'.tapePos → other i = tape i) :
-    Exec C other c s s' t d p := by
-  induction h with
-  | @rand d s =>
-    have hv := agree _ le_rfl (Nat.lt_succ_self _)
-    simpa only [State.readRandom, hv] using (Exec.rand (C := C) (tape := other) (d := d) (s := s))
-  | seq h₁ h₂ ih₁ ih₂ =>
-    exact .seq (ih₁ fun i hlo hhi => agree i hlo (lt_of_lt_of_le hhi h₂.tapePos_mono))
-      (ih₂ fun i hlo hhi => agree i (h₁.tapePos_mono.trans hlo) hhi)
-  | ifNZ_true hn _ ih => exact .ifNZ_true hn (ih agree)
-  | ifNZ_false hz _ ih => exact .ifNZ_false hz (ih agree)
-  | while_done _ hz ih => exact .while_done (ih agree) hz
-  | while_step hg hn hb hl ihg ihb ihl =>
-    exact .while_step
-      (ihg fun i hlo hhi => agree i hlo
-        (lt_of_lt_of_le hhi (hb.tapePos_mono.trans hl.tapePos_mono))) hn
-      (ihb fun i hlo hhi => agree i (hg.tapePos_mono.trans hlo)
-        (lt_of_lt_of_le hhi hl.tapePos_mono))
-      (ihl fun i hlo hhi => agree i ((hg.tapePos_mono.trans hb.tapePos_mono).trans hlo) hhi)
-  | _ => constructor
+/-- The cursor never moves backwards. -/
+theorem replay_tapeD_mono {tape : RandomTape w} {pos pos' : ℕ} {τ : Transcript TapeOp w}
+    (h : (tapeD tape).replay pos τ = some pos') : pos ≤ pos' := by
+  rw [replay_tapeD_cursor h]; omega
 
-/-- Changing the tape cannot change a random-free execution. -/
-theorem Exec.withTape_of_randomFree {c : Stmt w} {s s' : State w} {t : ℕ} {d p : ℤ}
-    (h : Exec C tape c s s' t d p) (hc : c.RandomFree) (other : RandomTape w) :
-    Exec C other c s s' t d p := by
-  apply h.withTape other
-  intro i hlo hhi
-  have := h.tapePos_eq_of_randomFree hc
-  omega
+/-- A replay reads exactly the tape words under the cursor: the `i`-th recorded answer is
+the word at `pos + i`. -/
+theorem replay_tapeD_ans {tape : RandomTape w} {pos pos' : ℕ} {τ : Transcript TapeOp w}
+    (h : (tapeD tape).replay pos τ = some pos') (i : ℕ) (hi : i < τ.length) :
+    τ[i].ans = [tape (pos + i)] := by
+  induction τ generalizing pos i with
+  | nil => exact absurd hi (Nat.not_lt_zero _)
+  | cons q τ ih =>
+    rw [replay_tapeD_cons] at h
+    split at h
+    · rename_i hq
+      cases i with
+      | zero => simpa using hq.symm
+      | succ i =>
+        simp only [List.getElem_cons_succ]
+        rw [ih h i (by simpa using hi)]
+        congr 2
+        omega
+    · cases h
+
+/-- **Only the words read matter** (the old `Exec.withTape`): a replay against `tape` is a
+replay against any tape agreeing with it on the cursor range it consumed. Since `Exec`
+mentions no implementation, an execution certified against one tape is certified against
+the other. -/
+theorem replay_tapeD_withTape {tape : RandomTape w} {pos pos' : ℕ} {τ : Transcript TapeOp w}
+    (h : (tapeD tape).replay pos τ = some pos') (other : RandomTape w)
+    (agree : ∀ i, pos ≤ i → i < pos' → other i = tape i) :
+    (tapeD other).replay pos τ = some pos' := by
+  induction τ generalizing pos with
+  | nil => exact h
+  | cons q τ ih =>
+    have hc := replay_tapeD_cursor h
+    rw [replay_tapeD_cons] at h ⊢
+    split at h
+    · rename_i hq
+      have hv : other pos = tape pos := agree pos le_rfl (by simp at hc; omega)
+      rw [hv]
+      simp only [hq, ↓reduceIte]
+      exact ih h fun i hlo hhi => agree i (by omega) hhi
+    · cases h
+
+/-! ## The tape draw -/
+
+/-- One draw from a tape port of arity `0 → 1`: any answer word `v` lands in `d`, at
+time `1`, memory-neutral. -/
+theorem Exec.rand [HasTape ι] (hd : S.dom HasTape.tape = 0) (hc : S.cod HasTape.tape = 1)
+    {d : Reg} {s : State w} (v : Word w) :
+    Exec S C (Stmt.rand d) s [⟨HasTape.tape, [], [v]⟩] (s.setReg d v) 1 0 0 :=
+  .query (by simp [hd]) (by simp [hc]) (List.nodup_singleton d) (by simp [hc])
+
+/-- Inversion of a draw: the run received one word and wrote it into `d`. -/
+theorem Exec.rand_iff [HasTape ι] (hd : S.dom HasTape.tape = 0)
+    (hc : S.cod HasTape.tape = 1) {d : Reg} {s s' : State w} {τ : Transcript ι w}
+    {t : ℕ} {dd p : ℤ} :
+    Exec S C (Stmt.rand d) s τ s' t dd p ↔
+      ∃ v, τ = [⟨HasTape.tape, [], [v]⟩] ∧ s' = s.setReg d v ∧ t = 1 ∧ dd = 0 ∧ p = 0 := by
+  constructor
+  · intro h
+    obtain ⟨-, -, -, ans, hl, rfl, rfl, rfl, rfl, rfl⟩ := Exec.query_iff.mp h
+    rw [hc] at hl
+    obtain ⟨v, rfl⟩ := List.length_eq_one_iff.mp hl
+    exact ⟨v, rfl, rfl, rfl, rfl, rfl⟩
+  · rintro ⟨v, rfl, rfl, rfl, rfl, rfl⟩
+    exact Exec.rand hd hc v
+
+/-- The interpreter's draw against a fixed tape. -/
+theorem run_rand (tape : RandomTape w) (f : ℕ) (d : Reg) (s : State w) (pos : ℕ) :
+    run tapeSpec C (tapeD tape) (f + 1) (Stmt.rand d) s pos =
+      some (s.setReg d (tape pos), pos + 1, [⟨.rand, [], [tape pos]⟩], 1, 0, 0) := by
+  simp [run_query]
+
+/-! ## Query-free code -/
+
+/-- A run of query-free code is a run against every interface, with the empty
+transcript. -/
+theorem Exec.respec_of_queryFree {c : Stmt ι w} {s s' : State w} {τ : Transcript ι w}
+    {t : ℕ} {d p : ℤ} (h : Exec S C c s τ s' t d p) (hc : c.QueryFree) (S' : OSpec ι) :
+    Exec S' C c s [] s' t d p :=
+  h.respec (h.transcript_nil_of_queryFree hc) S'
+
+/-- A query-free run survives renaming the ports, into any interface. -/
+theorem Exec.mapO_of_queryFree {c : Stmt ι w} {s s' : State w} {τ : Transcript ι w}
+    {t : ℕ} {d p : ℤ} (h : Exec S C c s τ s' t d p) (hc : c.QueryFree) (e : ι → κ)
+    (S' : OSpec κ) : Exec S' C (c.mapO e) s [] s' t d p :=
+  (h.respec_of_queryFree hc (S'.comap e)).mapO e
+
+/-- A run with the empty transcript survives renaming the ports, into any interface. -/
+theorem Exec.mapO_nil {c : Stmt ι w} {s s' : State w} {t : ℕ} {d p : ℤ}
+    (h : Exec S C c s [] s' t d p) (e : ι → κ) (S' : OSpec κ) :
+    Exec S' C (c.mapO e) s [] s' t d p :=
+  (h.respec rfl (S'.comap e)).mapO e
+
+/-- A run of a renamed program with the empty transcript is a run of the original. -/
+theorem Exec.of_mapO_nil {S' : OSpec κ} {c : Stmt ι w} {s s' : State w} {t : ℕ} {d p : ℤ}
+    {e : ι → κ} (h : Exec S' C (c.mapO e) s [] s' t d p) (S : OSpec ι) :
+    Exec S C c s [] s' t d p := by
+  obtain ⟨τ, hτ, h'⟩ := Exec.of_mapO e h
+  exact h'.respec (List.map_eq_nil_iff.mp hτ.symm) S
+
+/-- Query-free code runs in the interpreter against any implementation, leaving its
+hidden state untouched. -/
+theorem run_of_queryFree {σ : Type} {H : DImpl ι σ w} {c : Stmt ι w} {s s' : State w}
+    {τ : Transcript ι w} {t : ℕ} {d p : ℤ} (h : Exec S C c s τ s' t d p)
+    (hc : c.QueryFree) (st : σ) :
+    ∃ f, run S C H f c s st = some (s', st, [], t, d, p) := by
+  obtain rfl := h.transcript_nil_of_queryFree hc
+  exact run_complete_nil h st
+
+/-! ## Demos -/
+
+/-- Two draws from the tape `i ↦ i + 7`: registers 7 and 8, the cursor ends at 2, two
+calls recorded, time 2. -/
+example : (run tapeSpec .unit (tapeD fun i => BitVec.ofNat 8 (i + 7)) 10
+    (Stmt.rand 0 ;; Stmt.rand 1 : Stmt TapeOp 8) (State.init 8) 0).map
+    (fun r => ((r.1.regs 0).toNat, (r.1.regs 1).toNat, r.2.1, r.2.2.1.length, r.2.2.2.1)) =
+      some (7, 8, 2, 2, 2) := by decide
+
+/-- `retryZero` over the tape port, on a tape with three ones before the first zero: the
+cursor ends at 4, and the loop takes four draws plus four branch tests. -/
+example : (run tapeSpec .unit (tapeD fun i => if i < 3 then 1 else 0) 20
+    (.whileNZ (Stmt.rand 0) 0 .skip : Stmt TapeOp 1) (State.init 1) 0).map
+    (fun r => ((r.1.regs 0).toNat, r.2.1, r.2.2.1.length, r.2.2.2.1)) =
+      some (0, 4, 4, 8) := by decide
+
+/-- An ill-shaped call faults in the interpreter, as it has no `Exec` derivation. -/
+example : run tapeSpec .unit (tapeD (RandomTape.zero (w := 8))) 10
+    (.query .rand [0, 1] [] : Stmt TapeOp 8) (State.init 8) 0 = none := by decide
 
 end Caliper

@@ -8,7 +8,9 @@ import Caliper.Liveness
 For each corpus program, plus a few of the examples, this emits a JSON vector to
 `tests/vectors/<name>.json` containing the lowered RV64 code and the expected
 outcome computed by the reference interpreter `Caliper.run`, the executable
-semantics proved sound against `Exec` by `run_sound`. The Unicorn harness
+semantics proved sound against `Exec` by `run_sound`. Test programs are deterministic
+(`Stmt Empty 64`: no ports), the RV64 backend having no oracle input, so they run
+against the empty interface with the aborting implementation `DImpl.abort`. The Unicorn harness
 (`tests/run_unicorn.py`) executes the RV64 words on a real emulator and checks that
 registers and buffer contents agree, counting executed instructions to measure the
 lowering constant `c`.
@@ -45,7 +47,7 @@ contents, and the layout capacity, the largest length the program resizes the
 buffer to, sizes its RV64 arena region. -/
 structure TestCase where
   name : String
-  stmt : Stmt 64
+  stmt : Stmt Empty 64
   initRegs : List (Reg × Nat) := []
   bufs : List (BufId × List Nat × Nat) := []
   resultReg : Reg
@@ -81,7 +83,7 @@ def codeBase : Nat := 0x1000
 
 def exportCase (tc : TestCase) : IO Unit := do
   let s₀ := tc.state
-  let some (s', t, _, _) := run .unit Caliper.RandomTape.zero tc.fuel tc.stmt s₀
+  let some (s', _, _, t, _, _) := run OSpec.empty .unit DImpl.abort tc.fuel tc.stmt s₀ ()
     | throw <| IO.userError s!"{tc.name}: interpreter failed (out of fuel or unsafe access)"
   let ctx := tc.ctx
   let words ← match lowerProgram ctx tc.stmt with

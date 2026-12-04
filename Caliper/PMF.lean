@@ -48,6 +48,15 @@ theorem expect_map (p : PMF α) (g : α → β) (f : β → ℝ≥0∞) :
   change (p.bind (fun x => PMF.pure (g x))).expect f = _
   simp only [expect_bind, expect_pure]
 
+/-- A distribution with an atom of mass one is the point mass there. -/
+theorem eq_pure_of_apply_eq_one {p : PMF α} {a : α} (h : p a = 1) : p = PMF.pure a := by
+  classical
+  ext x
+  by_cases hx : x = a
+  · subst hx; rw [h, PMF.pure_apply_self]
+  · rw [PMF.pure_apply_of_ne _ _ hx, PMF.apply_eq_zero_iff, (PMF.apply_eq_one_iff p a).mp h]
+    exact hx
+
 /-- The discrete sum agrees with the measure-theoretic expectation. -/
 theorem expect_eq_lintegral [Countable α] [MeasurableSpace α]
     [MeasurableSingletonClass α] (p : PMF α) (f : α → ℝ≥0∞) :
