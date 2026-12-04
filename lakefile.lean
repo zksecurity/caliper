@@ -21,3 +21,6 @@ lean_lib Examples where
 lean_lib CaliperTest where
 
 require mathlib from git "https://github.com/leanprover-community/mathlib4"@"fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
+
+/-- Prototype only: Concrete's core at zksecurity/concrete@2873af7, vendored (no spec module). -/
+lean_lib Concrete where
