@@ -165,7 +165,7 @@ run_meta do
     throwError "a refused program left declarations behind"
 
 /-- A tree constant whose value is not written out is refused, although the claim is true:
-`#check_claim` reads every named witness from its definition, not from the registry. -/
+`#check_claim` reads every named witness from its definition. -/
 noncomputable def notWrittenOut : Tree :=
   Classical.choose (⟨thousand.witness, rfl⟩ : ∃ t, t = thousand.witness)
 

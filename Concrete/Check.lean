@@ -22,8 +22,7 @@ ConcreteNat n D`, or state its value (`ConcreteTree T D`, `ConcreteNat n D`). Fo
 claim the proof must be `Exists.intro _ _ W _` with `W` written out (`Concrete.Witness`): a
 numeral, or a witness term for a tree. `check` reads it back, so an accepted claim comes with
 the committed value, as a `Dag` for a tree. A named witness in the term is read from its own
-definition, which must be written out in turn; the registry of named witnesses is not
-consulted. A program or other value is claimed through its tree: `Q` decodes the tree and
+definition, which must be written out in turn. A program or other value is claimed through its tree: `Q` decodes the tree and
 states the property of the result.
 
 The verifier must fix all of `claim` and everything it depends on, including how values become

@@ -69,11 +69,11 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
 
 - **Concrete: named witnesses.** A witness term may contain a constant `n`, a `Tree` definition
   whose value is itself a witness term, in place of the subtree it names. `concrete_witness n`
-  (or `Witness.register`) reads the value once, proves `n.concrete : ConcreteTree n D` and
-  records `D`, so that `concrete_tree` uses `n.concrete` instead of hashing `n` again.
-  `#check_claim` does not rely on that record: it reads every named witness a claim refers to
-  from its definition (`Witness.readWitness`), once each, refuses one that is not written out,
-  and computes its digest. A reference becomes a node `Node.ref n`. The digest of a tree is
+  (or `Witness.register`) reads the value once and proves `n.concrete : ConcreteTree n D`, so
+  that `concrete_tree` uses `n.concrete` instead of hashing `n` again. `#check_claim` reads every
+  named witness a claim refers to from its definition (`Witness.readWitness`), once each,
+  refuses one that is not written out, and computes its digest. There is no registry: the only
+  state is the declarations, which the kernel checks. A reference becomes a node `Node.ref n`. The digest of a tree is
   unchanged by naming parts of it: a reference has the digest of the tree it names, so the
   commitment is the Merkle digest of the tree written out in full.
 
@@ -166,11 +166,10 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
   accepted tree decodes, including one that names a number (a tag or a register) rather than a
   program; the examples check both cases. Both rest on Concrete's reader and its trust
   conditions (`Concrete/Check.lean`; Part II of the extraction note).
-  The registry of named witnesses written by `concrete_witness` is environment state, which an
-  imported file can change without the kernel; `#check_claim` therefore does not read it. It
-  reads each referenced witness's definition, a declaration the kernel has checked (after a
-  replay, for untrusted files), so a verifier has nothing to rebuild, and checking a claim reads
-  each named witness once (linear in the program written out). `ConcreteProgram.extract` proves the
+  `#check_claim` reads each referenced witness's definition, a declaration the kernel has
+  checked (after a replay, for untrusted files), and no other environment state, so a verifier
+  has nothing to rebuild; checking a claim reads each named witness once (linear in the program
+  written out). `ConcreteProgram.extract` proves the
   remaining step: the tree decodes to a program satisfying the claim. The claim as a
   proposition does not force a written-out witness (for any `c`,
   `ConcreteProgram (fun _ => True) c.tree.digest` holds by reflexivity); only acceptance by

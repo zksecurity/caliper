@@ -13,8 +13,8 @@ with `W` written out: a *witness term*, built only from
 
 * a *named witness*: a `Tree` definition whose value is itself a witness term. Registering it
   with `concrete_witness` proves its digest once, as `n.concrete`, so that `concrete_tree` does
-  not hash it again. `#check_claim` does not trust the registry: it reads every named witness a
-  claim refers to from its definition (`readWitness`), once each.
+  not hash it again. `#check_claim` reads every named witness a claim refers to from its
+  definition (`readWitness`), once each.
 
 or, for a number, a numeral. Identical subterms may be the same object, so a tree with
 exponentially many leaves can be a small term. `extract` reads the term back as a `Dag`,
@@ -90,22 +90,20 @@ def shown (e : Expr) : MessageData :=
 
 /-! ## Named witnesses -/
 
-/-- The registered named witnesses and their digests, for proving digests (`concrete_tree`).
-Written only by `register`; `#check_claim` does not read it. -/
-private initialize witnessExt : SimplePersistentEnvExtension (Name × Nat) (NameMap Nat) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, d) => m.insert n d
-    addImportedFn := fun as => as.foldl (fun m a => a.foldl (fun m (n, d) => m.insert n d) m) {} }
-
 /-- The theorem `ConcreteTree n D` proved when `n` is registered. -/
 def concreteThm (n : Name) : Name := n ++ `concrete
 
-/-- The digest of the named witness `n`: registered, with its theorem `ConcreteTree n D` in the
-environment. -/
+/-- The digest of the named witness `n`, read from the type of its theorem
+`n.concrete : ConcreteTree n D`. Used to prove digests (`concrete_tree`) without hashing `n`
+again; every use ends in a proof the kernel checks. `#check_claim` does not use it: it reads
+named witnesses from their definitions (`readWitness`). -/
 def namedDigest? (env : Environment) (n : Name) : Option Nat := do
-  let d ← (witnessExt.getState env).find? n
-  let info ← env.find? (concreteThm n)
-  guard (info.type == mkApp2 (mkConst ``ConcreteTree) (mkConst n) (mkNatLit d))
+  let .thmInfo info ← env.find? (concreteThm n) | none
+  guard info.levelParams.isEmpty
+  let .app (.app (.const ``ConcreteTree []) (.const m [])) dE := info.type | none
+  guard (m == n)
+  let d ← dE.nat?
+  guard (dE == mkNatLit d)
   return d
 
 /-! ## Directed acyclic graphs -/
@@ -195,9 +193,8 @@ def treeConsts (env : Environment) (e : Expr) : Array Name :=
 
 /-- Read the named witness `n` as a `Dag`, after reading each named witness its value refers to,
 each once (memoized in the state). `n` must be a `Tree` definition without universe parameters
-whose value is a witness term; its digest is computed from that value. The registry is not
-consulted, so a reference is accepted only when its definition is written out, whatever
-extension state the environment carries. -/
+whose value is a witness term; its digest is computed from that value, so a reference is
+accepted only when its definition is written out. -/
 partial def readNamed (env : Environment) (n : Name) :
     StateT (NameMap Dag) (Except String) Dag := do
   if let some g := (← get).find? n then return g
@@ -213,7 +210,7 @@ partial def readNamed (env : Environment) (n : Name) :
   return g
 
 /-- Read a witness term as a `Dag`, reading each named witness it refers to from its definition
-(`readNamed`), not from the registry. Returns the named witnesses' `Dag`s too. -/
+(`readNamed`). Returns the named witnesses' `Dag`s too. -/
 def readWitness (env : Environment) (e : Expr) : Except String (Dag × NameMap Dag) := do
   let ((), m) ← (treeConsts env e).forM (fun c => discard (readNamed env c)) |>.run {}
   let g ← readDag e fun c => (m.find? c).map (·.digest)
@@ -312,9 +309,10 @@ elab "concrete_tree" : tactic => liftMetaFinishingTactic fun g => do
 
 /-! ## Registering named witnesses -/
 
-/-- Register the definition `n : Tree`, whose value must be a witness term: read it, prove
-`ConcreteTree n D` as `n.concrete`, and record the digest. Named witnesses in the value are not
-read again, so the cost is in the distinct objects of the value alone. -/
+/-- Register the definition `n : Tree`, whose value must be a witness term: read it and prove
+`ConcreteTree n D` as `n.concrete`, which later proofs use for its digest (`namedDigest?`). Named
+witnesses in the value are not read again, so the cost is in the distinct objects of the value
+alone. -/
 def register (n : Name) : MetaM Nat := do
   let .defnInfo info ← getConstInfo n | throwError "`{n}` is not a definition"
   unless info.type == treeTy && info.levelParams.isEmpty do throwError "`{n}` is not a `Tree`"
@@ -328,7 +326,6 @@ def register (n : Name) : MetaM Nat := do
   withOptions (Elab.async.set · false) <| addDecl <| .thmDecl {
     name := concreteThm n, levelParams := []
     type := mkApp2 (mkConst ``ConcreteTree) (mkConst n) (mkNatLit d), value := p }
-  modifyEnv (witnessExt.addEntry · (n, d))
   return d
 
 /-- `concrete_witness n` registers the definition `n : Tree` as a named witness. -/
