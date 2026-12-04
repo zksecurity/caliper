@@ -22,5 +22,13 @@ lean_lib CaliperTest where
 
 require mathlib from git "https://github.com/leanprover-community/mathlib4"@"fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
 
-/-- Prototype only: Concrete's core at zksecurity/concrete@2873af7, vendored (no spec module). -/
+/-- Concrete's core at zksecurity/concrete@2873af7, vendored (no spec module), with named
+witnesses added. Root `Concrete.lean`. Only `CaliperConcrete` uses it. -/
 lean_lib Concrete where
+
+/-- Opt-in: Caliper programs as Concrete trees, and `ConcreteRuntime`: a program meeting a
+`Caliper.Spec` has a tree with a given digest; accepted by `#check_claim`, the program was
+written out in the build. Depends on `Caliper` and `Concrete`; not a
+default target and not imported by `Caliper`, `CaliperExamples` or `CaliperTest`, so
+`lake build Caliper` builds no Concrete module. Built in CI. -/
+lean_lib CaliperConcrete where

@@ -28,6 +28,10 @@ jobs:
       - name: Build Caliper and examples
         run: lake build --wfail Caliper CaliperExamples
 
+      # Opt-in library: Concrete runtime claims (vendored Concrete core, CaliperConcrete).
+      - name: Build Concrete and CaliperConcrete
+        run: lake build --wfail Concrete CaliperConcrete
+
   unicorn-tests:
     name: Differential RV64 tests (Unicorn)
     runs-on: ubuntu-latest
