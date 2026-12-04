@@ -164,17 +164,22 @@ run_meta do
       env.contains `CaliperConcrete.Sum.inspects.witness_eq then
     throwError "a refused program left declarations behind"
 
-/-- A tree constant that is not a registered witness is not accepted as one, although the claim
-is true. -/
-noncomputable def unregistered : Tree := thousand.witness
+/-- A tree constant whose value is not written out is refused, although the claim is true:
+`#check_claim` reads every named witness from its definition, not from the registry. -/
+noncomputable def notWrittenOut : Tree :=
+  Classical.choose (⟨thousand.witness, rfl⟩ : ∃ t, t = thousand.witness)
 
-theorem unregisteredClaim :
+theorem notWrittenOut_eq : notWrittenOut = thousand.witness :=
+  Classical.choose_spec (⟨thousand.witness, rfl⟩ : ∃ t, t = thousand.witness)
+
+theorem notWrittenOutClaim :
     AnyProgram 34072996403697460629434382900460948166647304397771571235328328965674644707274 :=
-  ⟨unregistered, ⟨thousand, thousand.witness_eq, trivial⟩, thousand.witness.concrete⟩
+  ⟨notWrittenOut, ⟨thousand, thousand.witness_eq.trans notWrittenOut_eq.symm, trivial⟩,
+    notWrittenOut_eq ▸ thousand.witness.concrete⟩
 
-/-- error: `CaliperConcrete.Sum.unregisteredClaim`: `CaliperConcrete.Sum.unregistered` is not a named witness -/
+/-- error: `CaliperConcrete.Sum.notWrittenOutClaim`: `CaliperConcrete.Sum.notWrittenOut` is not written out: not a witness term -/
 #guard_msgs in
-#check_claim unregisteredClaim : AnyProgram
+#check_claim notWrittenOutClaim : AnyProgram
 
 /-- `p ;; p`, `n` times over: `n + 1` distinct statements, `2 ^ n` moves written out. -/
 def doubling : ℕ → Stmt Empty 64

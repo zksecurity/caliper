@@ -11,9 +11,10 @@ with `W` written out: a *witness term*, built only from
 * `List.nil.{0}` and `List.cons.{0}` at the types `Concrete.Tree` and `Concrete.Byte`,
 * bytes `BitVec.ofNat 8 n` with `8` and `n < 256` raw literals,
 
-* a *named witness*: a constant registered with `concrete_witness`, whose value is itself a
-  witness term. Its digest was computed and proved once, at registration, and is not computed
-  again.
+* a *named witness*: a `Tree` definition whose value is itself a witness term. Registering it
+  with `concrete_witness` proves its digest once, as `n.concrete`, so that `concrete_tree` does
+  not hash it again. `#check_claim` does not trust the registry: it reads every named witness a
+  claim refers to from its definition (`readWitness`), once each.
 
 or, for a number, a numeral. Identical subterms may be the same object, so a tree with
 exponentially many leaves can be a small term. `extract` reads the term back as a `Dag`,
@@ -89,8 +90,9 @@ def shown (e : Expr) : MessageData :=
 
 /-! ## Named witnesses -/
 
-/-- The registered named witnesses and their digests. -/
-initialize witnessExt : SimplePersistentEnvExtension (Name × Nat) (NameMap Nat) ←
+/-- The registered named witnesses and their digests, for proving digests (`concrete_tree`).
+Written only by `register`; `#check_claim` does not read it. -/
+private initialize witnessExt : SimplePersistentEnvExtension (Name × Nat) (NameMap Nat) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := fun m (n, d) => m.insert n d
     addImportedFn := fun as => as.foldl (fun m a => a.foldl (fun m (n, d) => m.insert n d) m) {} }
@@ -183,6 +185,39 @@ private partial def readTree (refs : Name → Option Nat) (e : Expr) :
 witness `n` with `refs n = some d` is read as a reference with digest `d`. -/
 def readDag (e : Expr) (refs : Name → Option Nat := fun _ => none) : Except String Dag :=
   (·.2.dag) <$> (readTree refs e).run {}
+
+/-- The constants of `e` that are `Tree` definitions: the named witnesses a witness term may
+refer to. -/
+def treeConsts (env : Environment) (e : Expr) : Array Name :=
+  e.getUsedConstants.filter fun c => match env.find? c with
+    | some (.defnInfo i) => i.type == treeTy
+    | _ => false
+
+/-- Read the named witness `n` as a `Dag`, after reading each named witness its value refers to,
+each once (memoized in the state). `n` must be a `Tree` definition without universe parameters
+whose value is a witness term; its digest is computed from that value. The registry is not
+consulted, so a reference is accepted only when its definition is written out, whatever
+extension state the environment carries. -/
+partial def readNamed (env : Environment) (n : Name) :
+    StateT (NameMap Dag) (Except String) Dag := do
+  if let some g := (← get).find? n then return g
+  let some (.defnInfo info) := env.find? n | throw s!"`{n}` is not a named witness"
+  unless info.type == treeTy && info.levelParams.isEmpty do
+    throw s!"`{n}` is not a named witness"
+  for c in treeConsts env info.value do discard <| readNamed env c
+  let m ← get
+  let g ← match readDag info.value (fun c => (m.find? c).map (·.digest)) with
+    | .ok g => pure g
+    | .error msg => throw s!"`{n}` is not written out: {msg}"
+  modify (·.insert n g)
+  return g
+
+/-- Read a witness term as a `Dag`, reading each named witness it refers to from its definition
+(`readNamed`), not from the registry. Returns the named witnesses' `Dag`s too. -/
+def readWitness (env : Environment) (e : Expr) : Except String (Dag × NameMap Dag) := do
+  let ((), m) ← (treeConsts env e).forM (fun c => discard (readNamed env c)) |>.run {}
+  let g ← readDag e fun c => (m.find? c).map (·.digest)
+  return (g, m)
 
 /-! ## Building witness terms -/
 

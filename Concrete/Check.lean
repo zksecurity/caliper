@@ -21,8 +21,10 @@ The claim, unfolded, must be `∃ t : Tree, Q t ∧ ConcreteTree t D`, `∃ n : 
 ConcreteNat n D`, or state its value (`ConcreteTree T D`, `ConcreteNat n D`). For an existential
 claim the proof must be `Exists.intro _ _ W _` with `W` written out (`Concrete.Witness`): a
 numeral, or a witness term for a tree. `check` reads it back, so an accepted claim comes with
-the committed value, as a `Dag` for a tree. A program or other value is claimed through its
-tree: `Q` decodes the tree and states the property of the result.
+the committed value, as a `Dag` for a tree. A named witness in the term is read from its own
+definition, which must be written out in turn; the registry of named witnesses is not
+consulted. A program or other value is claimed through its tree: `Q` decodes the tree and
+states the property of the result.
 
 The verifier must fix all of `claim` and everything it depends on, including how values become
 trees. 
@@ -97,14 +99,14 @@ def shape (ty d : Expr) : MetaM Shape := do
 
 /-- The witness of a proof of an existential: `Exists.intro α p W h` with `W` a numeral or a
 witness term. -/
-def extract (refs : Name → Option Nat) (value : Expr) : Except String Extracted :=
+def extract (env : Environment) (value : Expr) : Except String Extracted :=
   match value.consumeMData with
   | .app (.app (.app (.app (.const ``Exists.intro [.succ .zero]) α) _) w) _ =>
     if α == mkConst ``Nat then
       match numeral? w with
       | some n => .ok (.nat n)
       | none => .error "the witness is not a numeral"
-    else if α == Witness.treeTy then .tree <$> Witness.readDag w refs
+    else if α == Witness.treeTy then (.tree ·.1) <$> Witness.readWitness env w
     else .error "the witness is neither a number nor a tree"
   | _ => .error "the proof is not `Exists.intro` with the witness written out"
 
@@ -128,7 +130,7 @@ def check (decl : Name) (claim : Expr) : MetaM (Nat × Extracted) := do
   unless d < 2 ^ 256 do throwError "the digest {d} is not below 2 ^ 256"
   let sh ← shape info.type dE
   if sh matches .stated then return (d, .stated)
-  let w ← match extract (Witness.namedDigest? (← getEnv)) thm.value with
+  let w ← match extract (← getEnv) thm.value with
     | .ok w => pure w
     | .error msg => throwError "`{decl}`: {msg}"
   -- The kernel has checked this; recomputing it guards the reading of the witness.

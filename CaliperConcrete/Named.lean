@@ -188,25 +188,33 @@ elab "concrete_program " id:ident : command => Command.liftTermElabM do
   let d ← nameProgram p
   logInfo m!"`{p}` is written out as `{p ++ `witness}`, digest {d}"
 
-/-- Decode a DAG's root entry, decoding each named witness it refers to once (memoized across
-calls). A named witness may be a number (a tag, a register) as well as a program. -/
+/-- What `Stmt.ofDagNamedEntry` has read and decoded so far, by name. -/
+structure DecodeState (ι : Type) (w : ℕ) where
+  dags : NameMap Witness.Dag := {}
+  entries : NameMap (DagEntry ι w) := {}
+
+/-- Decode a DAG's root entry, reading and decoding each named witness it refers to once
+(memoized across calls). A named witness is read from its definition (`Witness.readNamed`), and
+may be a number (a tag, a register) as well as a program. -/
 partial def Stmt.ofDagNamedEntry (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag) :
-    StateT (NameMap (DagEntry ι w)) MetaM (DagEntry ι w) := do
+    StateT (DecodeState ι w) MetaM (DagEntry ι w) := do
+  let env ← getEnv
   for x in g.nodes do
     if let .ref n := x then
-      unless (← get).contains n do
-        let info ← getConstInfo n
-        let .ok h := Witness.readDag info.value! (Witness.namedDigest? (← getEnv))
-          | throwError "`{n}` is not a witness term"
+      unless (← get).entries.contains n do
+        let (h, dags) ← match (Witness.readNamed env n).run (← get).dags with
+          | .ok r => pure r
+          | .error msg => throwError msg
+        modify ({ · with dags })
         let e ← Stmt.ofDagNamedEntry ι w h
-        modify (·.insert n e)
-  let m ← get
+        modify fun s => { s with entries := s.entries.insert n e }
+  let m := (← get).entries
   return Stmt.ofDagEntry ι w g fun n => (m.find? n).getD (none, none)
 
 /-- Decode a claim's DAG as a program, decoding each named witness once (`Stmt.ofDagNamedEntry`).
 As `Stmt.ofDag?`, it keeps the sharing. -/
 def Stmt.ofDagNamed? (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag) :
-    StateT (NameMap (DagEntry ι w)) MetaM (Option (Stmt ι w)) :=
+    StateT (DecodeState ι w) MetaM (Option (Stmt ι w)) :=
   Prod.snd <$> Stmt.ofDagNamedEntry ι w g
 
 end Named

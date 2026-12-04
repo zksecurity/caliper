@@ -67,14 +67,15 @@ This replaces the first design's fixed-tape `Spec` (cost model, tape, determinis
 
 The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.lean`).
 
-- **Concrete: named witnesses.** `concrete_witness n` (or `Witness.register`) registers a
-  definition `n : Tree` whose value is a witness term: it reads the value once, proves
-  `n.concrete : ConcreteTree n D`, and records `D` in an environment extension. A witness term may
-  then contain the constant `n`: `concrete_tree` uses `n.concrete` instead of hashing `n` again,
-  and `readDag` (so `#check_claim`) reads it as a reference node `Node.ref n` with digest `D`. The
-  digest of a tree is unchanged by naming parts of it: a reference has the digest of the tree it
-  names, so the commitment is the Merkle digest of the tree written out in full. A constant that
-  is not registered is refused.
+- **Concrete: named witnesses.** A witness term may contain a constant `n`, a `Tree` definition
+  whose value is itself a witness term, in place of the subtree it names. `concrete_witness n`
+  (or `Witness.register`) reads the value once, proves `n.concrete : ConcreteTree n D` and
+  records `D`, so that `concrete_tree` uses `n.concrete` instead of hashing `n` again.
+  `#check_claim` does not rely on that record: it reads every named witness a claim refers to
+  from its definition (`Witness.readWitness`), once each, refuses one that is not written out,
+  and computes its digest. A reference becomes a node `Node.ref n`. The digest of a tree is
+  unchanged by naming parts of it: a reference has the digest of the tree it names, so the
+  commitment is the Merkle digest of the tree written out in full.
 
 - **The encoding** (`CaliperConcrete/Program.lean`). `Stmt.tree : Stmt ι w → Concrete.Tree`,
   for `[Encodable ι]`. A statement is `node (tag :: operands)`. Numbers (registers, buffers,
@@ -165,11 +166,11 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
   accepted tree decodes, including one that names a number (a tag or a register) rather than a
   program; the examples check both cases. Both rest on Concrete's reader and its trust
   conditions (`Concrete/Check.lean`; Part II of the extraction note).
-  The registry of named witnesses is environment state written by `concrete_witness`; like the
-  rest of `#check_claim`, it is trusted when the imports are, and a verifier replaying untrusted
-  files must rebuild it by registering each witness in order (once each, so linear in total).
-  `#check_claim` also requires each reference's theorem `n.concrete : ConcreteTree n D` with the
-  recorded `D`, so the digest it uses is the kernel's. `ConcreteProgram.extract` proves the
+  The registry of named witnesses written by `concrete_witness` is environment state, which an
+  imported file can change without the kernel; `#check_claim` therefore does not read it. It
+  reads each referenced witness's definition, a declaration the kernel has checked (after a
+  replay, for untrusted files), so a verifier has nothing to rebuild, and checking a claim reads
+  each named witness once (linear in the program written out). `ConcreteProgram.extract` proves the
   remaining step: the tree decodes to a program satisfying the claim. The claim as a
   proposition does not force a written-out witness (for any `c`,
   `ConcreteProgram (fun _ => True) c.tree.digest` holds by reflexivity); only acceptance by
@@ -200,8 +201,9 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
 - `million` (`doubling 20`, 2²⁰ moves built with sharing, not named in parts): named and
   claimed; its witness's DAG has 24 nodes and decodes to a statement whose two halves are one
   object at every level.
-- Refusals: a program that inspects a named program (and leaves nothing behind); an
-  unregistered tree constant used as a witness (with a true claim).
+- Refusals: a program that inspects a named program (and leaves nothing behind); a tree
+  constant whose value is not written out (`Classical.choose`) used as a witness, with a true
+  claim.
 - A generator (`generate`) commits 16 chunks and pairs them up by name; the root's claim is
   accepted, decodes to the same program written in one piece, and has the same digest.
 
