@@ -133,7 +133,8 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
     its size. A named program reached only through another definition (a function of `p` that
     mentions `q` internally) is not detected and is written out again.
 - `Stmt.ofDagNamed? ι w` decodes a claim's DAG, reading and decoding each referenced witness once
-  (memoized), and keeps the sharing.
+  (memoized), and keeps the sharing. A referenced witness may be a number (a tag or a register
+  named with `concrete_witness`) as well as a program; both decode.
 
 ## How the properties are tied
 
@@ -155,9 +156,15 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
   verifier-owned `Spec` is what makes the bounds share the program and the execution law. With
   oracles the second finding becomes two different implementations, which `Spec`'s single `I`
   rules out. The verifier must still name the expected claim itself, as with any Concrete claim.
-- **Readback.** `#check_claim` returns the minimal DAG of the witness, with named witnesses as
-  references. `Stmt.ofDagNamed?` decodes it. That rests on Concrete's reader and its trust
-  conditions (`Concrete/Check.lean`; Part II of the extraction note); it is not a Lean theorem.
+- **Readback.** Readback is the argument that the committed tree is the program: every tree a
+  claim accepts decodes back to a program with the claimed property. `Stmt.ofTree?` on the
+  expanded tree is the proved decoder (`Stmt.ofTree?_tree`, `ConcreteProgram.extract`).
+  `#check_claim` returns the minimal DAG of the witness, with named witnesses as references, and
+  `Stmt.ofDagNamed?` decodes that DAG with the same per-node decoder, keeping the sharing, so a
+  consumer gets the program without expanding it; its traversal is not itself proved. Every
+  accepted tree decodes, including one that names a number (a tag or a register) rather than a
+  program; the examples check both cases. Both rest on Concrete's reader and its trust
+  conditions (`Concrete/Check.lean`; Part II of the extraction note).
   The registry of named witnesses is environment state written by `concrete_witness`; like the
   rest of `#check_claim`, it is trusted when the imports are, and a verifier replaying untrusted
   files must rebuild it by registering each witness in order (once each, so linear in total).

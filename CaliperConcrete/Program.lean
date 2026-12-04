@@ -21,7 +21,8 @@ the word width nor the port type is in the tree; the claim's type fixes both.
 (`Stmt.tree_injective`). It is not a validator: it also accepts trees that are not encodings (a
 zero written with a byte, an immediate of `w` bits or more, an announced split larger than the
 number of register leaves), so a tree from elsewhere should be checked by re-encoding. `Stmt.ofDag?`
-decodes the DAG `#check_claim` returns, once per distinct node, keeping the sharing.
+decodes the DAG `#check_claim` returns, once per distinct node, keeping the sharing, with the
+same per-node decoder.
 
 A claim is `ConcreteProgram R D`: some program with property `R` has a tree with digest `D`.
 `ConcreteRuntime Sp D` is the claim with `R := Sp.Holds` for a verifier-owned `Caliper.Spec`.
@@ -162,26 +163,30 @@ theorem Stmt.tree_injective [Encodable ι] : Function.Injective (Stmt.tree (ι :
   rw [h, Stmt.ofTree?_tree] at this
   exact (Option.some.inj this).symm
 
-/-- Decode the DAG `#check_claim` returns, bottom-up, once per distinct node. Equal sub-trees
-decode to one shared statement, so the cost is linear in the DAG, not in the expanded tree. A
-reference to a named witness decodes to `refs` of its name. -/
-def Stmt.ofDag? (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag)
-    (refs : Lean.Name → Option (Stmt ι w) := fun _ => none) : Option (Stmt ι w) := Id.run do
-  let mut vals : Array (Option ℕ) := #[]
-  let mut stmts : Array (Option (Stmt ι w)) := #[]
+/-- What a node of a DAG decodes to: the number it holds (if a leaf) and the statement it
+decodes to (if any). -/
+abbrev DagEntry (ι : Type) (w : ℕ) := Option ℕ × Option (Stmt ι w)
+
+/-- Decode a DAG bottom-up, once per distinct node, and return the root's entry. Equal
+sub-trees decode to one shared statement, so the cost is linear in the DAG, not in the expanded
+tree. A reference to a named witness takes the entry `refs` gives for its name: the entry of
+that witness's root, a number or a statement. -/
+def Stmt.ofDagEntry (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag)
+    (refs : Lean.Name → DagEntry ι w := fun _ => (none, none)) : DagEntry ι w := Id.run do
+  let mut es : Array (DagEntry ι w) := #[]
   for n in g.nodes do
-    match n with
-    | .leaf bs =>
-      vals := vals.push (some (leValue bs))
-      stmts := stmts.push none
-    | .node cs =>
-      let kids := cs.toList.map fun i => (vals[i]?.join, stmts[i]?.join)
-      vals := vals.push none
-      stmts := stmts.push (decodeNode ι w kids)
-    | .ref n =>
-      vals := vals.push none
-      stmts := stmts.push (refs n)
-  return stmts.back?.join
+    es := es.push <| match n with
+      | .leaf bs => (some (leValue bs), none)
+      | .node cs => (none, decodeNode ι w (cs.toList.map (es.getD · (none, none))))
+      | .ref n => refs n
+  return es.back?.getD (none, none)
+
+/-- Decode the DAG `#check_claim` returns as a program (`Stmt.ofDagEntry`), keeping its sharing.
+It agrees with `Stmt.ofTree?` on the expanded tree, the proved decoder (`Stmt.ofTree?_tree`),
+node by node through `decodeNode`; the traversal itself is not proved. -/
+def Stmt.ofDag? (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag)
+    (refs : Lean.Name → DagEntry ι w := fun _ => (none, none)) : Option (Stmt ι w) :=
+  (Stmt.ofDagEntry ι w g refs).2
 
 /-! ## Claims -/
 

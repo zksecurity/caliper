@@ -188,19 +188,26 @@ elab "concrete_program " id:ident : command => Command.liftTermElabM do
   let d ← nameProgram p
   logInfo m!"`{p}` is written out as `{p ++ `witness}`, digest {d}"
 
-/-- Decode a DAG, decoding each named witness it refers to once (memoized across calls). -/
-partial def Stmt.ofDagNamed? (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag) :
-    StateT (NameMap (Option (Stmt ι w))) MetaM (Option (Stmt ι w)) := do
+/-- Decode a DAG's root entry, decoding each named witness it refers to once (memoized across
+calls). A named witness may be a number (a tag, a register) as well as a program. -/
+partial def Stmt.ofDagNamedEntry (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag) :
+    StateT (NameMap (DagEntry ι w)) MetaM (DagEntry ι w) := do
   for x in g.nodes do
     if let .ref n := x then
       unless (← get).contains n do
         let info ← getConstInfo n
         let .ok h := Witness.readDag info.value! (Witness.namedDigest? (← getEnv))
           | throwError "`{n}` is not a witness term"
-        let c ← Stmt.ofDagNamed? ι w h
-        modify (·.insert n c)
+        let e ← Stmt.ofDagNamedEntry ι w h
+        modify (·.insert n e)
   let m ← get
-  return Stmt.ofDag? ι w g fun n => (m.find? n).join
+  return Stmt.ofDagEntry ι w g fun n => (m.find? n).getD (none, none)
+
+/-- Decode a claim's DAG as a program, decoding each named witness once (`Stmt.ofDagNamedEntry`).
+As `Stmt.ofDag?`, it keeps the sharing. -/
+def Stmt.ofDagNamed? (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag) :
+    StateT (NameMap (DagEntry ι w)) MetaM (Option (Stmt ι w)) :=
+  Prod.snd <$> Stmt.ofDagNamedEntry ι w g
 
 end Named
 

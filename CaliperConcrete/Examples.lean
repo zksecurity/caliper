@@ -264,4 +264,54 @@ run_meta readsBack ``genClaim ``AnyProgram (whole 0 4)
 #guard (whole 0 4).tree.digest =
   92988932376077661571550177821622890458540434859727565700481193572225645970811
 
+/-! ## Named leaves
+
+Concrete lets any named witness stand for a subtree, a number included. A tree that names its
+tag or a register is still the program's tree, so its claim is accepted, and it decodes back. -/
+
+/-- The number `0`, named. -/
+def tagZero : Concrete.Tree := .leaf []
+/-- info: `CaliperConcrete.Sum.tagZero` is a named witness with digest 94489558978114413859232861766152864244684886945114881688043395663883097494365 -/
+#guard_msgs in
+concrete_witness tagZero
+
+/-- `skip`, with its tag named. -/
+def namedSkip : Concrete.Tree := .node [tagZero]
+/-- info: `CaliperConcrete.Sum.namedSkip` is a named witness with digest 48787060154890615460026460191709304629121112690527883337433383751994323133203 -/
+#guard_msgs in
+concrete_witness namedSkip
+
+theorem namedSkipClaim :
+    AnyProgram 48787060154890615460026460191709304629121112690527883337433383751994323133203 :=
+  ⟨namedSkip, ⟨.skip, rfl, trivial⟩, namedSkip.concrete⟩
+
+/-- info: accepted: `CaliperConcrete.Sum.namedSkipClaim` commits to 48787060154890615460026460191709304629121112690527883337433383751994323133203 -/
+#guard_msgs (substring := true) in
+#check_claim namedSkipClaim : AnyProgram
+run_meta readsBack ``namedSkipClaim ``AnyProgram (.skip : Stmt Empty 64)
+
+/-- Register `3`, named. -/
+def reg3 : Concrete.Tree := witness% num 3
+/-- info: `CaliperConcrete.Sum.reg3` is a named witness with digest 95232764969544573802726956679595390108016847104616116472486846351239425946531 -/
+#guard_msgs in
+concrete_witness reg3
+
+/-- `mov 3 1 ;; mov 2 3`, both instructions referring to the one named register. -/
+def namedMovs : Concrete.Tree :=
+  .node [witness% num 1,
+    .node [witness% num 4, reg3, witness% num 1],
+    .node [witness% num 4, witness% num 2, reg3]]
+/-- info: `CaliperConcrete.Sum.namedMovs` is a named witness with digest 70437689145128626356456113580336022727611942310861116221669121776548879472298 -/
+#guard_msgs in
+concrete_witness namedMovs
+
+theorem namedMovsClaim :
+    AnyProgram 70437689145128626356456113580336022727611942310861116221669121776548879472298 :=
+  ⟨namedMovs, ⟨.mov 3 1 ;; .mov 2 3, rfl, trivial⟩, namedMovs.concrete⟩
+
+/-- info: accepted: `CaliperConcrete.Sum.namedMovsClaim` commits to 70437689145128626356456113580336022727611942310861116221669121776548879472298 -/
+#guard_msgs (substring := true) in
+#check_claim namedMovsClaim : AnyProgram
+run_meta readsBack ``namedMovsClaim ``AnyProgram (.mov 3 1 ;; .mov 2 3 : Stmt Empty 64)
+
 end CaliperConcrete.Sum
