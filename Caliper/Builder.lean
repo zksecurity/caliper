@@ -188,56 +188,17 @@ end Build
 
 /-! ## Buffers
 
-At the surface, buffers are handled through the newtype `Buf w`, not raw `BufId`s.
-`Reg` and `BufId` are both `ℕ` in the core, which keeps proof goals
-numeral-friendly, so without the wrapper a buffer name could be passed where a
-register or an index was expected. The newtype prevents accidental mixing of the
-three; it is not an enforced capability, the constructor staying public (tests write
-`⟨0⟩` directly), so obtaining handles from `Mem.alloc` is a convention.
+At the surface, buffers are the newtype `Buf w`, so a buffer name cannot be passed
+where a register or an index was expected (both are `ℕ` in the core). The
+constructor stays public (tests write `⟨0⟩`), so obtaining handles from `Mem.alloc`
+is a convention. A buffer is a zero-initialised array whose length is its only
+size; code that fills one incrementally keeps its own index in a register (see
+`GrowVec` in the corpus). -/
 
-Allocation lives in the `Mem` namespace (`Mem.alloc`/`Mem.allocI`); everything that
-already has a handle is a method on `Buf` (`Buf.load`, `Buf.store`, `Buf.push`,
-`Buf.pop`, `Buf.len`, `Buf.free`), so buffer code reads as `b.push e`, `b.load i`,
-`b.free`. -/
-
-/-- Typed handle to a buffer of `w`-bit words. Obtain one from `Mem.alloc` or
-`Mem.allocI`. -/
+/-- Typed handle to a buffer of `w`-bit words. -/
 structure Buf (w : ℕ) where
   id : BufId
 deriving Repr
-
-namespace Mem
-
-/-- Allocate a fresh buffer with capacity `n`, an expression evaluated at runtime.
-The capacity is charged now, so pushes into it are memory-free. Emits a *dynamic*
-`memAlloc`, whose charge `C.memAlloc + cap * C.allocPerWord` depends on the runtime
-capacity, so the emitted code is not `Stmt.Straight`. Prefer the statically priced
-`Mem.allocI` when the capacity is known at generation time. -/
-def alloc (n : Exp w) : Build w (Buf w) := do
-  let rn ← Build.compileExp n
-  let b ← Build.freshBuf
-  Build.emit (.memAlloc b rn)
-  return ⟨b⟩
-
-/-- Allocate a fresh buffer with the *immediate* capacity `n`, emitting `memAllocI`:
-one instruction, no capacity register, and the time charge
-`C.memAlloc + n * C.allocPerWord` is a syntactic constant, so the emitted code
-stays `Stmt.Straight` (statically priced). Semantics are identical to `Mem.alloc`
-at that capacity.
-
-The immediate capacity of `Stmt.memAllocI` is a bare `ℕ`, unlike `Mem.alloc`, whose
-capacity comes from a `w`-bit register and is `< 2 ^ w`. An oversized immediate
-(`n ≥ 2 ^ w`) would let the fill level grow past `2 ^ w`, at which point `memLen`
-reads back a wrapped length while every theorem still holds. The autoparam closes
-that hole: `Mem.allocI` requires `n < 2 ^ w`, discharged by `norm_num` at concrete
-capacities and suppliable explicitly otherwise. The proof is not threaded anywhere;
-it exists so that builder-produced programs keep `memLen` exact. -/
-def allocI (n : ℕ) (_h : n < 2 ^ w := by norm_num) : Build w (Buf w) := do
-  let b ← Build.freshBuf
-  Build.emit (.memAllocI b n)
-  return ⟨b⟩
-
-end Mem
 
 namespace Buf
 
@@ -254,26 +215,47 @@ def store (b : Buf w) (i e : Exp w) : Build w Unit := do
   let re ← Build.compileExp e
   Build.emit (.memStore b.id ri re)
 
-/-- Append `e` to `b`. -/
-def push (b : Buf w) (e : Exp w) : Build w Unit := do
-  let re ← Build.compileExp e
-  Build.emit (.memPush b.id re)
-
-/-- Drop `b`'s last element (a no-op on an empty buffer; keeps the capacity). -/
-def pop (b : Buf w) : Build w Unit :=
-  Build.emit (.memPop b.id)
-
 /-- Length of `b`, in a fresh register. -/
 def len (b : Buf w) : Build w Reg := do
   let d ← Build.freshReg
   Build.emit (.memLen d b.id)
   return d
 
-/-- Release `b`'s capacity. -/
+/-- Resize `b` to the runtime length `n` (`memResize`): surviving words are kept,
+new words are zero. -/
+def resize (b : Buf w) (n : Exp w) : Build w Unit := do
+  let rn ← Build.compileExp n
+  Build.emit (.memResize b.id rn)
+
+/-- Resize `b` to the immediate length `n` (`memResizeI`, statically priced). -/
+def resizeI (b : Buf w) (n : Word w) : Build w Unit :=
+  Build.emit (.memResizeI b.id n)
+
+/-- Release `b`: `memResizeI b 0`. -/
 def free (b : Buf w) : Build w Unit :=
-  Build.emit (.memFree b.id)
+  Build.emit (.memResizeI b.id 0)
 
 end Buf
+
+namespace Mem
+
+/-- A fresh all-zero buffer of runtime length `n`: `free` then `resize`, so the
+result is all zeros even when the code runs repeatedly (e.g. inside a loop). -/
+def alloc (n : Exp w) : Build w (Buf w) := do
+  let rn ← Build.compileExp n
+  let b : Buf w := ⟨← Build.freshBuf⟩
+  b.free
+  Build.emit (.memResize b.id rn)
+  return b
+
+/-- A fresh all-zero buffer of immediate length `n`, statically priced. -/
+def allocI (n : Word w) : Build w (Buf w) := do
+  let b : Buf w := ⟨← Build.freshBuf⟩
+  b.free
+  b.resizeI n
+  return b
+
+end Mem
 
 /-! ## Product types
 
@@ -302,18 +284,18 @@ def Build.mkPairR : Build w (PairR w) := do
 structure PairBuf (w : ℕ) where
   buf : Buf w
 
-/-- Allocate an array of pairs with room for `nPairs` entries: 2·nPairs words,
-charged now, so pushes are memory-free. -/
+/-- Allocate an array of `nPairs` zeroed pairs: 2·nPairs words, charged now, so
+field stores are memory-free. -/
 def Build.mkPairBuf (nPairs : Exp w) : Build w (PairBuf w) := do
   let b ← Mem.alloc (2 * nPairs)
   return ⟨b⟩
 
 namespace PairBuf
 
-/-- Append a pair: two pushes, requiring two words of free capacity. -/
-def push (pb : PairBuf w) (x y : Exp w) : Build w Unit := do
-  pb.buf.push x
-  pb.buf.push y
+/-- Write pair `i`: two stores, at `2i` and `2i + 1`. -/
+def set (pb : PairBuf w) (i x y : Exp w) : Build w Unit := do
+  pb.buf.store (2 * i) x
+  pb.buf.store (2 * i + 1) y
 
 /-- Number of pairs, in a fresh register. -/
 def size (pb : PairBuf w) : Build w Reg := do

@@ -54,14 +54,11 @@ def Stmt.readsSet : Stmt w → Finset ℕ
   | .mov _ a => {a}
   | .un _ _ a => {a}
   | .bin _ _ a b => {a, b}
-  | .memAlloc _ n => {n}
-  | .memAllocI _ _ => ∅
-  | .memFree _ => ∅
+  | .memResize _ n => {n}
+  | .memResizeI _ _ => ∅
   | .memLen _ _ => ∅
   | .memLoad _ _ i => {i}
   | .memStore _ i src => {i, src}
-  | .memPush _ src => {src}
-  | .memPop _ => ∅
   | .ifNZ c t e => insert c (t.readsSet ∪ e.readsSet)
   | .whileNZ g c b => insert c (g.readsSet ∪ b.readsSet)
 
@@ -76,14 +73,11 @@ def Stmt.writesSet : Stmt w → Finset ℕ
   | .mov d _ => {d}
   | .un _ d _ => {d}
   | .bin _ d _ _ => {d}
-  | .memAlloc _ _ => ∅
-  | .memAllocI _ _ => ∅
-  | .memFree _ => ∅
+  | .memResize _ _ => ∅
+  | .memResizeI _ _ => ∅
   | .memLen d _ => {d}
   | .memLoad d _ _ => {d}
   | .memStore _ _ _ => ∅
-  | .memPush _ _ => ∅
-  | .memPop _ => ∅
   | .ifNZ _ t e => t.writesSet ∪ e.writesSet
   | .whileNZ g _ b => g.writesSet ∪ b.writesSet
 
@@ -261,7 +255,7 @@ theorem Stmt.regPeak_mono (c : Stmt w) :
 `memLoad`, exactly the leaves with nonempty `writesSet`), counted through all
 branches and loop bodies. Not an instruction count: memory-only instructions write
 no register and are not counted, which is what lets the straight-line corollary
-survive 0-cost instructions like `memAllocI _ 0`. -/
+survive 0-cost instructions like the free `memResizeI _ 0`. -/
 def Stmt.writesTotal : Stmt w → ℕ
   | .seq c₁ c₂ => c₁.writesTotal + c₂.writesTotal
   | .rand .. => 1
@@ -371,14 +365,14 @@ theorem Stmt.regPeak_le_card_liveBefore_add_writesTotal (c : Stmt w)
 /-- For straight-line code the register-writing leaf count is bounded by the
 unit-model static time: every register-writing leaf (`imm`/`mov`/`un`/`bin`/
 `memLen`/`memLoad`) costs exactly 1 in `CostModel.unit`, and every other leaf
-costs ≥ 0, including the 0-cost `memAllocI _ 0`, which writes no register and so is
-not counted. `Straight` excludes `ifNZ`/`whileNZ`/dynamic `memAlloc`, so no
+costs ≥ 0, including the 0-cost `memResizeI _ 0`, which writes no register and so
+is not counted. `Straight` excludes `ifNZ`/`whileNZ`/dynamic `memResize`, so no
 `max`/loop shapes arise. -/
 theorem Stmt.Straight.writesTotal_le_staticTime_unit {c : Stmt w} (h : c.Straight) :
     c.writesTotal ≤ c.staticTime CostModel.unit := by
   induction c with
   | seq c₁ c₂ ih₁ ih₂ => exact Nat.add_le_add (ih₁ h.1) (ih₂ h.2)
-  | memAlloc | ifNZ | whileNZ => exact h.elim
+  | memResize | ifNZ | whileNZ => exact h.elim
   | _ => simp [Stmt.writesTotal, Stmt.staticTime, CostModel.unit]
 
 /-- Straight-line code: peak register pressure ≤ live-ins + running time. With
@@ -394,7 +388,7 @@ theorem Stmt.Straight.regPeak₀_le {c : Stmt w} (h : c.Straight) :
 /-! ## The combined footprint: buffers + registers
 
 Total memory is two summands: the dynamic buffer profile (the `(d, p)` indices of
-`Exec`/`SpaceTriple`, metering reserved capacities) plus the static register peak
+`Exec`/`SpaceTriple`, metering buffer lengths) plus the static register peak
 `Stmt.regPeak₀`, read off the code. Registers are memory, counted statically because
 register liveness is static information, not because they are free. `SpaceBound`
 packages the sum as the number a space claim should quote, so a buffers-only figure
@@ -417,24 +411,24 @@ theorem SpaceTriple.spaceBound {C : CostModel} {P Q : State w → Prop}
 
 /-! ### Time ≥ total memory, on the straight fragment
 
-The buffer peak is covered by the per-word allocation charges and the register peak,
+The buffer peak is covered by the per-word resize charges and the register peak,
 beyond live-ins, by the register-writing leaves. Those two instruction sets are
-disjoint, an allocation writing no register, so the two space summands fit inside a
+disjoint, a resize writing no register, so the two space summands fit inside a
 *single* running time rather than two copies of it. -/
 
-/-- Total words of buffer capacity a statement can acquire, summed over every
-`memAllocI` immediate (the dynamic `memAlloc` is excluded from `Stmt.Straight`,
+/-- Total buffer words a statement can acquire, summed over every
+`memResizeI` immediate (the dynamic `memResize` is excluded from `Stmt.Straight`,
 where this bound is used). On straight code it bounds the peak of every
 execution (`Exec.straight_peak_le_allocTotal`). -/
 def Stmt.allocTotal : Stmt w → ℕ
   | .seq c₁ c₂ => c₁.allocTotal + c₂.allocTotal
-  | .memAllocI _ n => n
+  | .memResizeI _ n => n.toNat
   | .ifNZ _ t e => t.allocTotal + e.allocTotal
   | .whileNZ g _ b => g.allocTotal + b.allocTotal
   | _ => 0
 
 /-- On straight-line code the buffer peak never exceeds the total immediate
-allocation capacity: a syntactic bound, in any cost model. -/
+resize length: a syntactic bound, in any cost model. -/
 theorem Exec.straight_peak_le_allocTotal {C : CostModel} {c : Stmt w}
     {s s' : State w} {t : ℕ} {d p : ℤ} (h : Exec C tape c s s' t d p)
     (hs : c.Straight) : p ≤ (c.allocTotal : ℤ) := by
@@ -446,8 +440,8 @@ theorem Exec.straight_peak_le_allocTotal {C : CostModel} {c : Stmt w}
     simp only [Stmt.allocTotal]
     push_cast
     omega
-  | memAlloc | ifNZ_true | ifNZ_false | while_done | while_step => exact hs.elim
-  | memAllocI => simp only [Stmt.allocTotal]; omega
+  | memResize | ifNZ_true | ifNZ_false | while_done | while_step => exact hs.elim
+  | memResizeI => simp only [Stmt.allocTotal]; omega
   | _ => omega
 
 /-- Straight-line accounting is disjoint: the allocation words and the
@@ -462,7 +456,7 @@ theorem Stmt.Straight.allocTotal_add_writesTotal_le_staticTime_unit {c : Stmt w}
     have := ih₂ h.2
     simp only [Stmt.allocTotal, Stmt.writesTotal, Stmt.staticTime]
     omega
-  | memAlloc | ifNZ | whileNZ => exact h.elim
+  | memResize | ifNZ | whileNZ => exact h.elim
   | _ => simp [Stmt.allocTotal, Stmt.writesTotal, Stmt.staticTime, CostModel.unit]
 
 /-- Straight-line code: total footprint ≤ live-ins + running time. Buffer peak `p`
@@ -544,14 +538,14 @@ theorem SumBuf.total_space {C : CostModel} (arr : Array (Word 64))
       (fun s => s.regs 0 = Examples.SumBuf.sumTo arr arr.size) 6 :=
   (Examples.SumBuf.spec 0 arr hsz).space.spaceBound (by decide)
 
-/-- `ScratchLoop` (on buffer 0): buffer peak 1 + register peak 4 = total 5,
+/-- `ScratchLoop` (on buffer 0): buffer peak 1 + register peak 5 = total 6,
 independent of the trip count: memory reuse in the buffer summand, static inference
 in the register summand. -/
 theorem ScratchLoop.total_space {C : CostModel} (n : ℕ) (hn : n < 2 ^ 64) :
     SpaceBound C RandomTape.zero (fun s => s.regs 2 = BitVec.ofNat 64 n)
       (Examples.ScratchLoop.code 0)
-      (fun s => s.bufs 0 = #[] ∧ s.caps 0 = 0) 5 :=
-  (Examples.ScratchLoop.spec 0 n hn).space.spaceBound (by decide)
+      (fun s => s.bufs 0 = #[]) 6 :=
+  (Examples.ScratchLoop.spec 0 n hn (by decide)).space.spaceBound (by decide)
 
 /-- `Iota` (on buffer 0): buffer peak `n` + register peak 4 = total `n + 4`, the one
 genuinely linear-space example. -/
@@ -571,8 +565,8 @@ instruction producing its successor. With its buffers-only profile (0, 0), total
 #guard_msgs in
 #eval (Build.build Examples.nestedB).2.regPeak₀
 
-/- `pairProg` (the array-of-pairs demo, 18 register names): inferred peak 3. With
-its buffer peak 4 (`pairDemo` pin in `Examples.lean`), total 7, against the 22 a
+/- `pairProg` (the array-of-pairs demo, 34 register names): inferred peak 3. With
+its buffer peak 4 (`pairDemo` pin in `Examples.lean`), total 7, against the 38 a
 name count would give. -/
 
 /-- info: 3 -/
