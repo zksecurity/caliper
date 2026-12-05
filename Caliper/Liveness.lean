@@ -14,13 +14,16 @@ live after `c`:
 * `Stmt.regPeak c after`: an upper bound on the number of simultaneously live
   registers at any program point inside `c`.
 
-`Stmt.regPeak₀ c := c.regPeak ∅` is the register metric of the machine: peak
-register pressure of a whole program, nothing live at exit. Register lifetimes are
-static information, there being no dynamic register indexing, so the register
-file's footprint is computed from the code rather than metered at runtime; the
-dynamic `Exec` profile `(d, p)` covers buffers only. `SpaceBound` below is the
-combined statement, total memory = buffer peak + `regPeak₀`, so no buffers-only
-number can be quoted as "the memory".
+`c.regPeak outs` is the register metric of the machine: peak register pressure of a
+whole program whose results are the registers `outs`, live at exit. `Stmt.regPeak₀ c
+:= c.regPeak ∅` is the case of a program that leaves nothing in registers (its
+results, if any, are in buffers). Register lifetimes are static information, there
+being no dynamic register indexing, so the register file's footprint is computed
+from the code rather than metered at runtime; the dynamic `Exec` profile `(d, p)`
+covers buffers only. `SpaceBound` below is the combined statement, working space =
+buffer growth + `regPeak outs`, so no buffers-only number can be quoted as "the
+memory". It is working space, not the absolute footprint: buffers already in memory
+at entry, an input array for instance, are not counted.
 
 Everything is computable (`Finset ℕ`), structural (no fixpoints; the `whileNZ` case
 widens instead of iterating, see `Stmt.liveBefore`), and conservative: err on the
@@ -35,7 +38,7 @@ at most the unit-model static time plus `Stmt.extraAnswers`, the answer register
 call fills beyond its first (`Stmt.Straight.writesTotal_le_staticTime_unit`): a call
 is priced 1 however many words it answers, so those extra writes are not paid for in
 time. This gives `Stmt.Straight.regPeak₀_le`, the liveness-side analogue of
-`Exec.peak_le_time`. The two combine into `Exec.straight_total_footprint_le`: buffer
+`Exec.peak_le_time`. The two combine into `Exec.straight_space_le`: buffer
 peak plus register peak is at most live-ins plus the unit-model running time (plus
 `extraAnswers`), because the instructions covering the buffer words (per-word
 allocation charges) and those covering the register slots (register-writing leaves)
@@ -136,7 +139,9 @@ def Stmt.regPeak : Stmt ι w → Finset ℕ → ℕ
           (b.regPeak (after ∪ insert c (g.usesSet ∪ b.usesSet))))
   | c, after => max ((after \ c.writesSet) ∪ c.readsSet).card (after ∪ c.writesSet).card
 
-/-- Peak register pressure of a whole program: nothing live after it. -/
+/-- Peak register pressure of a whole program that leaves nothing live in registers
+at exit. A program whose postcondition reads registers needs `c.regPeak outs`, with
+`outs` the registers it reads (`SpaceBound`): `regPeak₀` can be smaller. -/
 def Stmt.regPeak₀ (c : Stmt ι w) : ℕ := c.regPeak ∅
 
 /-! ## Unfolding lemmas (definitional, for calculation) -/
@@ -420,29 +425,52 @@ theorem Stmt.Straight.regPeak₀_le {c : Stmt ι w} (h : c.Straight) :
 
 /-! ## The combined footprint: buffers + registers
 
-Total memory is two summands: the dynamic buffer profile (the `(d, p)` indices of
-`Exec`/`SpaceTriple`, metering buffer lengths) plus the static register peak
-`Stmt.regPeak₀`, read off the code. Registers are memory, counted statically because
-register liveness is static information, not because they are free. `SpaceBound`
-packages the sum as the number a space claim should quote, so a buffers-only figure
-cannot masquerade as "the memory". -/
+Working space is two summands: the dynamic buffer profile (the `(d, p)` indices of
+`Exec`/`SpaceTriple`, metering growth of the buffer lengths over the start state)
+plus the static register peak `Stmt.regPeak`, read off the code. Registers are
+memory, counted statically because register liveness is static information, not
+because they are free. `SpaceBound` packages the sum as the number a space claim
+should quote, so a buffers-only figure cannot masquerade as "the memory".
 
-/-- `SpaceBound S C P c Q M`: from any state satisfying `P`, `c` terminates in a state
-satisfying `Q` with total peak footprint at most `M`, dynamic buffer peak plus the
-inferred register peak `c.regPeak₀`. The buffer side is an ordinary `SpaceTriple`,
-the register side a compile-time constant of the code. -/
+The register peak is taken with the program's result registers `outs` live at exit,
+and `SpaceBound` requires the postcondition to read no other register
+(`ReadsOnlyRegs`): a frame sized by the peak then keeps every register the
+postcondition reads. `regPeak₀` alone would undercount a program returning values in
+registers, as a value nothing reads after the last instruction is dead there.
+
+The buffer summand is growth, so the sum is working space, not the absolute
+footprint: the buffers already allocated at entry are not counted. An absolute bound
+adds `s.liveMem B` for the start state `s` (`Exec.reaches_liveMem_le_peak`). -/
+
+/-- `ReadsOnlyRegs Q outs`: the registers `Q` reads are among `outs`; replacing every
+other register by any value keeps `Q`. -/
+def ReadsOnlyRegs (Q : State w → Prop) (outs : Finset ℕ) : Prop :=
+  ∀ s (r : Reg → Word w), (∀ i ∈ outs, r i = s.regs i) → Q s → Q { s with regs := r }
+
+/-- A postcondition that reads no register reads only the registers in any set. -/
+theorem ReadsOnlyRegs.of_bufs {Q : State w → Prop} {outs : Finset ℕ}
+    (h : ∀ s (r : Reg → Word w), Q s → Q { s with regs := r }) : ReadsOnlyRegs Q outs :=
+  fun s r _ hq => h s r hq
+
+/-- `SpaceBound S C P c Q outs M`: from any state satisfying `P`, `c` terminates in a
+state satisfying `Q`, with working space at most `M`: the peak buffer growth over the
+start state plus the inferred register peak `c.regPeak outs`, where `outs` holds
+every register `Q` reads. The buffer side is an ordinary `SpaceTriple`, the register
+side a compile-time constant of the code. Buffers present at entry are not counted. -/
 def SpaceBound (S : OSpec ι) (C : CostModel) (P : State w → Prop) (c : Stmt ι w)
-    (Q : State w → Prop) (M : ℤ) : Prop :=
-  ∃ D Mbuf : ℤ, SpaceTriple S C P c Q D Mbuf ∧ Mbuf + (c.regPeak₀ : ℤ) ≤ M
+    (Q : State w → Prop) (outs : Finset ℕ) (M : ℤ) : Prop :=
+  ReadsOnlyRegs Q outs ∧
+    ∃ D Mbuf : ℤ, SpaceTriple S C P c Q D Mbuf ∧ Mbuf + (c.regPeak outs : ℤ) ≤ M
 
 /-- Intro rule for `SpaceBound`: a buffer-side `SpaceTriple` plus the register
-peak, summed. -/
+peak with the postcondition's registers live at exit, summed. -/
 theorem SpaceTriple.spaceBound {C : CostModel} {P Q : State w → Prop}
-    {c : Stmt ι w} {D Mbuf M : ℤ} (h : SpaceTriple S C P c Q D Mbuf)
-    (hM : Mbuf + (c.regPeak₀ : ℤ) ≤ M) : SpaceBound S C P c Q M :=
-  ⟨D, Mbuf, h, hM⟩
+    {c : Stmt ι w} {outs : Finset ℕ} {D Mbuf M : ℤ} (hQ : ReadsOnlyRegs Q outs)
+    (h : SpaceTriple S C P c Q D Mbuf) (hM : Mbuf + (c.regPeak outs : ℤ) ≤ M) :
+    SpaceBound S C P c Q outs M :=
+  ⟨hQ, D, Mbuf, h, hM⟩
 
-/-! ### Time ≥ total memory, on the straight fragment
+/-! ### Time ≥ working space, on the straight fragment
 
 The buffer peak is covered by the per-word resize charges and the register peak,
 beyond live-ins, by the register-writing leaves. Those two instruction sets are
@@ -497,24 +525,23 @@ theorem Stmt.Straight.allocTotal_add_writesTotal_le_staticTime_unit {c : Stmt ι
     simp [Stmt.allocTotal, Stmt.writesTotal, Stmt.staticTime, Stmt.extraAnswers,
       CostModel.unit]
 
-/-- Straight-line code: total footprint ≤ live-ins + running time (+ extra answers).
-Buffer peak `p` plus the inferred register peak `regPeak₀` is bounded by the live-in
-count plus the *single* unit-model running time `t`, plus the answer registers calls
-fill beyond their first. The buffer words are covered by the per-word
+/-- Straight-line code: working space ≤ live-ins + running time (+ extra answers).
+Buffer peak `p` plus the inferred register peak `regPeak outs`, with the registers
+`outs` live at exit, is bounded by the live-in count plus the *single* unit-model
+running time `t`, plus the answer registers calls fill beyond their first. The buffer words are covered by the per-word
 allocation charges (`Exec.straight_peak_le_allocTotal`), the registers beyond the
 live-ins by their first-write instructions
 (`Stmt.regPeak_le_card_liveBefore_add_writesTotal`), and the two instruction sets
 are disjoint (`Stmt.Straight.allocTotal_add_writesTotal_le_staticTime_unit`), so the
 sum fits in `t`, not `2t`. -/
-theorem Exec.straight_total_footprint_le {c : Stmt ι w} {s s' : State w}
+theorem Exec.straight_space_le {c : Stmt ι w} {s s' : State w}
     {τ : Transcript ι w} {t : ℕ} {d p : ℤ} (hexec : Exec S CostModel.unit c s τ s' t d p)
-    (h : c.Straight) :
-    p + (c.regPeak₀ : ℤ) ≤ ((c.liveBefore ∅).card + t + c.extraAnswers : ℤ) := by
+    (h : c.Straight) (outs : Finset ℕ) :
+    p + (c.regPeak outs : ℤ) ≤ ((c.liveBefore outs).card + t + c.extraAnswers : ℤ) := by
   have h1 := hexec.straight_peak_le_allocTotal h
-  have h2 := c.regPeak_le_card_liveBefore_add_writesTotal ∅
+  have h2 := c.regPeak_le_card_liveBefore_add_writesTotal outs
   have h3 := h.allocTotal_add_writesTotal_le_staticTime_unit
   have h4 := hexec.straight_time_eq h
-  simp only [Stmt.regPeak₀] at *
   omega
 
 /-! ## Demos
@@ -573,63 +600,78 @@ def hashThenAdd : Stmt Unit 64 := .query () [2, 3] [0, 1] ;; .bin .add 4 2 3
 /-! ### Combined (`SpaceBound`) statements for the examples
 
 Each pairs the buffer-side `SpaceTriple` proved in `Examples.lean` with the inferred
-register peak: the total a space claim should quote. -/
+register peak, the registers the postcondition reads live at exit: the working space
+a space claim should quote. Buffers the program is given at entry are not counted. -/
 
-/-- `ScopedSumSq`: buffer peak 0 + register peak 2 = total 2. -/
-theorem ScopedSumSq.total_space {C : CostModel} :
-    SpaceBound S C (fun _ => True) Examples.ScopedSumSq.code (fun _ => True) 2 :=
-  Examples.ScopedSumSq.space_spec.spaceBound
-    (by have : (Examples.ScopedSumSq.code (ι := ι)).regPeak₀ = 2 := rfl
+/-- `ScopedSumSq`, result in `r4`: buffer growth 0 + register peak 2 = working space 2. -/
+theorem ScopedSumSq.space_bound {C : CostModel} :
+    SpaceBound S C (fun _ => True) Examples.ScopedSumSq.code (fun _ => True) {4} 2 :=
+  Examples.ScopedSumSq.space_spec.spaceBound (.of_bufs fun _ _ h => h)
+    (by have : (Examples.ScopedSumSq.code (ι := ι)).regPeak {4} = 2 := rfl
         omega)
 
-/-- `SumBuf` (on buffer 0): buffer peak 0 + register peak 6 = total 6, alongside its
-linear time bound. -/
-theorem SumBuf.total_space {C : CostModel} (arr : Array (Word 64))
+/-- `SumBuf` (on buffer 0), result in `r0`: buffer growth 0 + register peak 6 =
+working space 6, alongside its linear time bound. The input array, `arr.size` words
+already in buffer 0 at entry, is not counted. -/
+theorem SumBuf.space_bound {C : CostModel} (arr : Array (Word 64))
     (hsz : arr.size < 2 ^ 64) :
     SpaceBound S C (fun s => s.bufs 0 = arr) (Examples.SumBuf.code 0)
-      (fun s => s.regs 0 = Examples.SumBuf.sumTo arr arr.size) 6 :=
+      (fun s => s.regs 0 = Examples.SumBuf.sumTo arr arr.size) {0} 6 :=
   (Examples.SumBuf.spec 0 arr hsz).space.spaceBound
-    (by have : (Examples.SumBuf.code (ι := ι) (w := 64) 0).regPeak₀ = 6 := rfl
+    (fun s r hr h => by simpa [hr 0 (by simp)] using h)
+    (by have : (Examples.SumBuf.code (ι := ι) (w := 64) 0).regPeak {0} = 6 := rfl
         omega)
 
-/-- `ScratchLoop` (on buffer 0): buffer peak 1 + register peak 5 = total 6,
-independent of the trip count: memory reuse in the buffer summand, static inference
-in the register summand. -/
-theorem ScratchLoop.total_space {C : CostModel} (n : ℕ) (hn : n < 2 ^ 64) :
+/-- `ScratchLoop` (on buffer 0), result in a buffer: buffer growth 1 + register peak
+5 = working space 6, independent of the trip count: memory reuse in the buffer
+summand, static inference in the register summand. -/
+theorem ScratchLoop.space_bound {C : CostModel} (n : ℕ) (hn : n < 2 ^ 64) :
     SpaceBound S C (fun s => s.regs 2 = BitVec.ofNat 64 n)
       (Examples.ScratchLoop.code 0)
-      (fun s => s.bufs 0 = #[]) 6 :=
-  (Examples.ScratchLoop.spec 0 n hn (by decide)).space.spaceBound
-    (by have : (Examples.ScratchLoop.code (ι := ι) (w := 64) 0).regPeak₀ = 5 := by
-          simp only [Examples.ScratchLoop.code, Stmt.regPeak₀, Stmt.regPeak, Stmt.liveBefore,
+      (fun s => s.bufs 0 = #[]) ∅ 6 :=
+  (Examples.ScratchLoop.spec 0 n hn (by decide)).space.spaceBound (.of_bufs fun _ _ h => h)
+    (by have : (Examples.ScratchLoop.code (ι := ι) (w := 64) 0).regPeak ∅ = 5 := by
+          simp only [Examples.ScratchLoop.code, Stmt.regPeak, Stmt.liveBefore,
             Stmt.readsSet, Stmt.writesSet, Stmt.usesSet]
           decide
         omega)
 
-/-- `Iota` (on buffer 0): buffer peak `n` + register peak 4 = total `n + 4`, the one
-genuinely linear-space example. -/
-theorem Iota.total_space {C : CostModel} (n : ℕ) (hn : n < 2 ^ 64) :
+/-- `Iota` (on buffer 0), result in a buffer: buffer growth `n` + register peak 4 =
+working space `n + 4`, the one genuinely linear-space example. -/
+theorem Iota.space_bound {C : CostModel} (n : ℕ) (hn : n < 2 ^ 64) :
     SpaceBound S C (fun s => s.regs 2 = BitVec.ofNat 64 n)
       (Examples.Iota.code 0)
-      (fun s => s.bufs 0 = Examples.Iota.iotaTo 64 n) ((n : ℤ) + 4) :=
-  (Examples.Iota.spec 0 n hn).space.spaceBound
-    (by have : (Examples.Iota.code (ι := ι) (w := 64) 0).regPeak₀ = 4 := rfl
+      (fun s => s.bufs 0 = Examples.Iota.iotaTo 64 n) ∅ ((n : ℤ) + 4) :=
+  (Examples.Iota.spec 0 n hn).space.spaceBound (.of_bufs fun _ _ h => h)
+    (by have : (Examples.Iota.code (ι := ι) (w := 64) 0).regPeak ∅ = 4 := rfl
         omega)
 
-/- `nestedB` (`3² + 3²`, 3 names): inferred peak 1, each value dying at the
-instruction producing its successor. With its buffers-only profile (0, 0), total
-1. -/
+/-- A program returning values in registers needs them in its frame: eight
+immediates into `r0..r7` have nothing live at exit, so peak 1, but with all eight
+results live the peak is 8. `SpaceBound` uses the latter, as its postcondition must
+read only the registers counted live at exit. -/
+def eightImms : Stmt ι 64 :=
+  .imm 0 0 ;; .imm 1 1 ;; .imm 2 2 ;; .imm 3 3 ;; .imm 4 4 ;; .imm 5 5 ;; .imm 6 6 ;;
+    .imm 7 7
+
+/-- info: (1, 8) -/
+#guard_msgs in
+#eval ((eightImms (ι := Empty)).regPeak₀, (eightImms (ι := Empty)).regPeak (.range 8))
+
+/- `nestedB` (`3² + 3²`, 3 names): inferred peak 1 with its result live at exit,
+each value dying at the instruction producing its successor. With its buffers-only
+profile (0, 0), working space 1. -/
 
 /-- info: 1 -/
 #guard_msgs in
-#eval (Build.build (Examples.nestedB (ι := Empty))).2.regPeak₀
+#eval let (r, c) := Build.build (Examples.nestedB (ι := Empty)); c.regPeak {r}
 
-/- `pairProg` (the array-of-pairs demo, 34 register names): inferred peak 3. With
-its buffer peak 4 (`pairDemo` pin in `Examples.lean`), total 7, against the 38 a
-name count would give. -/
+/- `pairProg` (the array-of-pairs demo, 34 register names): inferred peak 3 with its
+result live at exit. With its buffer peak 4 (`pairDemo` pin in `Examples.lean`),
+working space 7, against the 38 a name count would give. -/
 
 /-- info: 3 -/
 #guard_msgs in
-#eval (Examples.pairProg (ι := Empty)).2.regPeak₀
+#eval let (r, c) := Examples.pairProg (ι := Empty); c.regPeak {r}
 
 end Caliper

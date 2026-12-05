@@ -169,7 +169,7 @@ def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
 
 /-- info: 8 -/
 #guard_msgs in
-#eval (code (ι := Empty) (w := 64) 0 1).regPeak₀
+#eval (code (ι := Empty) (w := 64) 0 1).regPeak {0}
 
 end DotProduct
 
@@ -321,7 +321,7 @@ info: loop {
 
 /-- info: 4 -/
 #guard_msgs in
-#eval (code (ι := Empty) (w := 64)).regPeak₀
+#eval (code (ι := Empty) (w := 64)).regPeak {0}
 
 end Gcd
 
@@ -363,7 +363,7 @@ def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
 
 /-- info: 6 -/
 #guard_msgs in
-#eval (code (ι := Empty) (w := 64)).regPeak₀
+#eval (code (ι := Empty) (w := 64)).regPeak {2}
 
 end BinExp
 
@@ -401,7 +401,7 @@ def demo : Option (Word 64 × ℕ × ℤ × ℤ) :=
 
 /-- info: 5 -/
 #guard_msgs in
-#eval (code (ι := Empty) (w := 64)).regPeak₀
+#eval (code (ι := Empty) (w := 64)).regPeak {1}
 
 end Popcount
 
@@ -456,9 +456,11 @@ def demoZero : Option (Word 64 × Word 64 × Word 64) :=
 #guard_msgs in
 #eval demoZero
 
-/-- info: 4 -/
+/- The results `q`, `r`, `ok` and `mulhi` stay live at exit, so the peak is 5; with
+nothing live at exit (`regPeak₀`) it would be 4, a frame that overwrites a result. -/
+/-- info: 5 -/
 #guard_msgs in
-#eval (code (ι := Empty) (w := 64)).regPeak₀
+#eval (code (ι := Empty) (w := 64)).regPeak {2, 3, 5, 6}
 
 end DivMod
 
@@ -552,7 +554,7 @@ def packDemo : Option (Word 64 × Word 64) :=
 
 /-- info: 3 -/
 #guard_msgs in
-#eval (minCode (ι := Empty) (w := 64)).regPeak₀
+#eval (minCode (ι := Empty) (w := 64)).regPeak {5}
 
 end BitTricks
 

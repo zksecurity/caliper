@@ -102,7 +102,7 @@ Costs come from a `CostModel`: a table indexed by the *instruction*, never by th
   The memory profile of a resize is net `newLen - oldLen` and peak `newLen`, since a copying realloc holds old and new at once; `newLen · allocPerWord ≥ newLen` keeps the peak within the time.
   For `memResizeI` the length is an immediate, so static pricing still applies; the dynamic `memResize` reads its length from a register, so its time is data-dependent and it is excluded from `Stmt.Straight`, like a loop.
   The consequence is `Exec.peak_le_time`: in any model with `1 ≤ C.allocPerWord` every execution satisfies `p ≤ t`, so one time certificate bounds both resources.
-  The register file has its own static analogue (`Stmt.Straight.regPeak₀_le`, and the combined `Exec.straight_total_footprint_le`).
+  The register file has its own static analogue (`Stmt.Straight.regPeak₀_le`, and the combined `Exec.straight_space_le`).
 - `Stmt.staticTime?` is the safe way to quote a static time: `some n` iff the code is straight-line with static time `n` (`staticTime?_eq_some`), in which case every execution takes exactly `n` (`Exec.staticTime?_time_eq`); `none` for anything containing `ifNZ`/`whileNZ` or a dynamic `memResize`.
   The raw `staticTime` returns 0 on loops and under-reports the dynamic `memResize`, so it is meaningful only under a `Stmt.Straight` proof, or, for branching but loop-free code, as the upper bound `Exec.time_le_staticTime_of_loopFree`.
 - Bounds proved for a generic `C` instantiate to any concrete table: `CostModel.unit` (all 1) or `CostModel.cycles` (a rough modern-CPU latency table).

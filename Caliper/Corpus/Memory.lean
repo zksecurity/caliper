@@ -16,7 +16,8 @@ proofs and pins read off the code directly:
   (`memResizeI b 0`, the free); the sum survives and the memory is credited back.
 
 Each program gets interpreter pins (`#guard_msgs` on a concrete input) and a
-pinned statically inferred register peak (`Stmt.regPeak₀`).
+pinned statically inferred register peak (`Stmt.regPeak`, with the result
+registers live at exit).
 -/
 
 namespace Caliper.Corpus
@@ -316,7 +317,7 @@ def demo : Option (Word 64 × ℕ × ℕ × ℤ × ℤ) :=
 
 /-- info: 5 -/
 #guard_msgs in
-#eval (code (ι := Empty) (w := 64) 0).regPeak₀
+#eval (code (ι := Empty) (w := 64) 0).regPeak {0}
 
 end StackSum
 

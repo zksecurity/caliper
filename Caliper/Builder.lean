@@ -8,7 +8,7 @@ the layer for *writing* programs, a builder monad with
 
 * automatic allocation of registers and buffer names (`freshReg`, `freshBuf`), pure
   name counters emitting no code. Register lifetimes are recovered statically by the
-  liveness analysis (`Stmt.regPeak₀`, `Liveness.lean`), so naming a register costs
+  liveness analysis (`Stmt.regPeak`, `Liveness.lean`), so naming a register costs
   nothing and its footprint is inferred, not declared. `input` is `freshReg` under
   the name marking a preloaded program input, declared first, so k `input`s land in
   registers 0..k-1.
@@ -60,7 +60,7 @@ instance : Monad (Build ι w) where
 
 /-- Allocate a fresh register name: a counter bump, emitting no code. Naming a
 register is free; its cost to the register file is its *live range*, inferred by the
-liveness analysis (`Stmt.regPeak₀`, `Liveness.lean`). -/
+liveness analysis (`Stmt.regPeak`, `Liveness.lean`). -/
 def freshReg : Build ι w Reg :=
   fun s => (s.nextReg, { s with nextReg := s.nextReg + 1 })
 

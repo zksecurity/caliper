@@ -25,12 +25,14 @@ Here `ι` and `w` are the surrounding port-type and word-width parameters; the d
 ## Buffer Memory
 
 Memory gets reused; counting allocations would charge the same scratch space on every loop iteration.
-We account for the peak footprint, with two summands (`SpaceBound`, `Liveness.lean`):
+We account for the peak working space, with two summands (`SpaceBound`, `Liveness.lean`):
 
-    total peak memory = dynamic buffer peak + static register peak
+    working space = dynamic peak buffer growth + static register peak
+
+Working space leaves out the buffers already allocated at entry, such as an input array; the absolute footprint adds them ([Absolute Live Memory](#absolute-live-memory)).
 
 The register file *is* memory; register words are as physical as buffer words.
-What differs is the accounting, and the split follows the information: buffer contents are runtime information (lengths are dynamic, indices are data), so buffer length is metered dynamically by the cost semantics; register lifetimes are static information (registers are statically named, never dynamically indexed), so the register footprint is a compile-time constant of the code, the inferred peak live-register count `Stmt.regPeak₀`.
+What differs is the accounting, and the split follows the information: buffer contents are runtime information (lengths are dynamic, indices are data), so buffer length is metered dynamically by the cost semantics; register lifetimes are static information (registers are statically named, never dynamically indexed), so the register footprint is a compile-time constant of the code, the inferred peak live-register count `Stmt.regPeak outs`, with the registers `outs` holding the program's results live at exit.
 Nothing about the split makes registers cheaper; it makes their accounting exact without runtime instructions.
 The dynamic-side principle, in one paragraph:
 
@@ -70,7 +72,7 @@ The `ScratchLoop` example allocates a one-word scratch buffer, runs `n` iteratio
 The register-side counterpart is static: `ScopedSumSq` (`3² + 4²`) names five registers and the analysis infers peak 2, since each stage's scratch is dead the moment its `mul` consumes it.
 
 Inference is what keeps the register summand tight.
-Explicit alloc/free brackets around register lifetimes, the obvious alternative, can only over-approximate a live range: `SumBuf` uses 6 registers and never releases one, so both accountings agree at `0 + 6 = 6` (`SumBuf.total_space`), but `ScopedSumSq`'s brackets would certify 3 (stage-1 result, stage-2 scratch and stage-2 result coexist as *names*) where inference gives `0 + 2 = 2` (`ScopedSumSq.total_space`), and the array-of-pairs demo, whose builder temporaries are never released, drops from 38 (4 buffer words + 34 register names) to `4 + 3 = 7`.
+Explicit alloc/free brackets around register lifetimes, the obvious alternative, can only over-approximate a live range: `SumBuf` uses 6 registers and never releases one, so both accountings agree at `0 + 6 = 6` (`SumBuf.space_bound`), but `ScopedSumSq`'s brackets would certify 3 (stage-1 result, stage-2 scratch and stage-2 result coexist as *names*) where inference gives `0 + 2 = 2` (`ScopedSumSq.space_bound`), and the array-of-pairs demo, whose builder temporaries are never released, drops from 38 (4 buffer words + 34 register names) to `4 + 3 = 7`.
 
 Invariants `0 ≤ p` and `d ≤ p` hold always; code acquiring no buffer words has `d ≤ 0 ∧ p ≤ 0` (`allocFree_space`, which allows the free `memResizeI b 0`, as it only shrinks the footprint); and `p ≤ t` in any model with `1 ≤ allocPerWord` (`Exec.peak_le_time`), so a time bound subsumes the buffer-peak bound.
 The register side has the static analogue `Stmt.Straight.regPeak₀_le`: peak register pressure ≤ live-ins + unit-model static time + `Stmt.extraAnswers`.
@@ -92,12 +94,16 @@ For any bound `B` covering the buffers a program names, `liveMem` changes by exa
 
 Keep the two readings apart: a code fragment's quoted peak `p` is growth over its start state, which is what makes Triple-level profiles compose as relative high-water marks, whereas the `liveMem` statements anchor the same indices to absolute live memory.
 Quote the absolute form for "this program never holds more than X words" and the relative form for "this fragment adds at most X words".
-Either way the user-facing total goes through `SpaceBound`: a buffer-side `SpaceTriple` plus the static `regPeak₀`, summed, so a buffers-only figure can never masquerade as "the memory".
+`SpaceBound` is the relative form: a buffer-side `SpaceTriple` plus the static `regPeak outs`, summed, so a buffers-only figure can never masquerade as "the memory".
+For the absolute form add the start state's `liveMem`: `SumBuf.space_bound` certifies working space 6 for an `n`-word input, whose absolute footprint is `n + 6`.
 Register *values* are framed by `Stmt.Writes`, as always.
 
 On lowering: the inferred live ranges are exactly what a backend colors.
-`Stmt.regPeak₀` bounds the number of simultaneously live registers at any program point, so interval-coloring those ranges renames the unboundedly many fresh names onto `regPeak₀` physical slots; the certified static peak *is* the frame size of a RISC-V lowering's register file.
-The claim is sound for arbitrary code, including hand-written `Stmt`: liveness is computed from the reads that actually occur, so a register stays live exactly as long as some later instruction may read it.
+`Stmt.regPeak outs` bounds the number of simultaneously live registers at any program point, with `outs` live at exit.
+In straight-line code live ranges are intervals, so interval-coloring them renames the unboundedly many fresh names onto `regPeak outs` physical slots: there the certified static peak *is* the frame size of a RISC-V lowering's register file.
+Branching code is different: live ranges that cross an `ifNZ` join are not intervals, so the frame can need more slots than the most registers live at one point.
+Liveness itself is sound for arbitrary code, including hand-written `Stmt`: it is computed from the reads that actually occur, so a register stays live as long as some later instruction may read it.
+The exit set matters: `regPeak₀ = regPeak ∅` counts nothing live at exit, which undercounts a program that returns values in registers (the corpus `DivMod` has `regPeak₀ = 4` but needs 5 slots to keep its four results).
 What inference costs is precision on loops, since the `whileNZ` case widens by the loop's whole use set instead of iterating to a fixpoint.
 
 ## Loops and Independent Bounds
@@ -127,9 +133,9 @@ Both still require an `Exec` derivation.
 ## The Static Register Metric, in Brief
 
 `Liveness.lean` implements the register summand.
-`Stmt.liveBefore c after` over-approximates the registers whose values may still be read (structural recursion, no fixpoint), and `Stmt.regPeak c after` bounds the number of registers simultaneously live at any program point; `Stmt.regPeak₀` is the whole-program peak with nothing live at exit, i.e. the frame size a lowering needs.
-The main theorem `Stmt.regPeak_le_card_liveBefore_add_writesTotal` bounds the peak by live-ins plus register-writing instructions, whence `Stmt.Straight.regPeak₀_le` for straight-line code and the disjointness theorem `Exec.straight_total_footprint_le`.
-`SpaceBound` packages buffer-`SpaceTriple`-plus-`regPeak₀` as the total, with instances for the example programs.
+`Stmt.liveBefore c after` over-approximates the registers whose values may still be read (structural recursion, no fixpoint), and `Stmt.regPeak c after` bounds the number of registers simultaneously live at any program point; `Stmt.regPeak outs` is the whole-program peak with the result registers `outs` live at exit, and `Stmt.regPeak₀` the case `outs = ∅`.
+The main theorem `Stmt.regPeak_le_card_liveBefore_add_writesTotal` bounds the peak by live-ins plus register-writing instructions, whence `Stmt.Straight.regPeak₀_le` for straight-line code and the disjointness theorem `Exec.straight_space_le`.
+`SpaceBound` packages buffer-`SpaceTriple`-plus-`regPeak outs` as the working space, with instances for the example programs.
 
 The register analysis in [Liveness.lean](../Caliper/Liveness.lean) works backwards from a set `after` of registers needed at exit:
 
@@ -159,14 +165,18 @@ def Stmt.regPeak₀ (c : Stmt ι w) : ℕ := c.regPeak ∅
 An oracle call is a leaf like any other: it reads its argument registers and writes its destination registers.
 A sequence passes the second statement's live inputs back to the first.
 A loop widens the live set using all of its reads; it does not compute a fixpoint.
-For a whole program we take `after = ∅`.
+For a whole program we take `after = outs`, the registers its postcondition reads.
 
-The combined specification adds the inferred register peak to the buffer bound:
+The combined specification adds the inferred register peak to the buffer bound, and requires the postcondition to read no register outside `outs`:
 
 ```lean
+def ReadsOnlyRegs (Q : State w → Prop) (outs : Finset ℕ) : Prop :=
+  ∀ s (r : Reg → Word w), (∀ i ∈ outs, r i = s.regs i) → Q s → Q { s with regs := r }
+
 def SpaceBound (S : OSpec ι) (C : CostModel) (P : State w → Prop) (c : Stmt ι w)
-    (Q : State w → Prop) (M : ℤ) : Prop :=
-  ∃ D Mbuf : ℤ, SpaceTriple S C P c Q D Mbuf ∧ Mbuf + (c.regPeak₀ : ℤ) ≤ M
+    (Q : State w → Prop) (outs : Finset ℕ) (M : ℤ) : Prop :=
+  ReadsOnlyRegs Q outs ∧
+    ∃ D Mbuf : ℤ, SpaceTriple S C P c Q D Mbuf ∧ Mbuf + (c.regPeak outs : ℤ) ≤ M
 ```
 
 `Mbuf` still bounds *growth* over the initial buffer footprint.

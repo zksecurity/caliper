@@ -141,7 +141,7 @@ open Caliper.Build (var)
 
 /-- `x ← 3; y ← 4; r ← x + y`: the result register together with the generated
 program. `var` names its register with a counter; register lifetimes are inferred
-statically (`Stmt.regPeak₀`, `Liveness.lean`). The program calls no oracle, so it is
+statically (`Stmt.regPeak`, `Liveness.lean`). The program calls no oracle, so it is
 written at every port type `ι`. -/
 def sum34 {ι : Type} : ℕ × Stmt ι := build do
   let x ← var 3

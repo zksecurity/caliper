@@ -23,7 +23,7 @@ The worked programs, in increasing order of interest:
 7. `ScopedSumSq`: register temporaries dying early. A sum of squares names 5
    registers, of which at most 2 are ever live at once. The dynamic profile is
    buffers-only, here (0, 0); the register footprint is the statically inferred peak
-   `Stmt.regPeak₀`, pinned in `Liveness.lean` alongside the combined `SpaceBound`
+   `Stmt.regPeak`, pinned in `Liveness.lean` alongside the combined `SpaceBound`
    statement.
 
 At the end, the builder surface is connected to the hand-written core syntax by
@@ -803,7 +803,7 @@ loop {
 its `mul` consumes it, so at most two values ever need slots at once. No instruction
 declares a register lifetime, and the dynamic profile meters buffers only; this
 program touches none, so its (net, peak) memory is (0, 0). The register footprint is
-the statically inferred peak `Stmt.regPeak₀ code = 2`, pinned in `Liveness.lean`
+the statically inferred peak `code.regPeak {4} = 2`, pinned in `Liveness.lean`
 along with the combined `SpaceBound` statement. -/
 
 namespace ScopedSumSq
@@ -831,8 +831,9 @@ def code : Stmt ι 64 :=
 #eval (Build.build (sumSqB (ι := Empty))).2 == code
 
 /-- The buffers-only profile: net 0, peak 0, from any start state in any cost model,
-the program allocating nothing. The register side is the inferred `regPeak₀ = 2`;
-the combined statement is `ScopedSumSq.total_space` in `Liveness.lean`. -/
+the program allocating nothing. The register side is the inferred `regPeak {4} = 2`,
+the result `r4` live at exit; the combined statement is `ScopedSumSq.space_bound` in
+`Liveness.lean`. -/
 theorem space_spec {C : CostModel} :
     SpaceTriple S C (fun _ => True) code (fun _ => True) 0 0 := by
   intro s _

@@ -54,7 +54,7 @@ above the starting level. For a fixed transcript the machine is deterministic
 (`Exec.deterministic`); a program is a deterministic oracle strategy (`Exec.coherent`).
 Live memory is the sum of buffer lengths, so stores are memory-neutral, and so is a
 call. Registers are outside the dynamic profile: their lifetimes are static, so
-the register footprint is the inferred peak `Stmt.regPeak₀` (`Liveness.lean`). Profiles
+the register footprint is the inferred peak `Stmt.regPeak` (`Liveness.lean`). Profiles
 compose as high-water marks:
 
     seq:  net = d₁ + d₂        peak = max p₁ (d₁ + p₂)

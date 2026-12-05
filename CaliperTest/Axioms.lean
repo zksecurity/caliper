@@ -102,7 +102,7 @@ open Caliper
 
 -- Liveness
 #print axioms Stmt.Straight.writesTotal_le_staticTime_unit
-#print axioms Exec.straight_total_footprint_le
+#print axioms Exec.straight_space_le
 
 -- Impl
 #print axioms trace_append

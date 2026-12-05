@@ -28,15 +28,18 @@ We inspect each instruction separately, including the per-word charge for resizi
 | `query` | no lowering of its own: depends on the oracle, see [Oracle Calls](#oracle-calls) | 1 charged |
 
 The peak-memory bound transfers one summand at a time.
-Buffers: physical footprint = sum of buffer lengths = exactly what the dynamic profile charges, up to allocator metadata and fragmentation (a small constant for the few, long-lived, word-aligned buffers this machine uses); this identification counts live buffer words, so under a non-reclaiming bump arena a copying realloc leaves its old region unused and the physical footprint can reach about twice the certified peak (a reclaiming allocator, or in-place growth, avoids this); no shrinking policy or amortization argument is needed inside the backend, since lengths change only at explicit `memResize`/`memResizeI` instructions (amortized growth, as in the corpus `GrowVec`, is a library-level argument over those explicit resizes).
-Registers: the file's physical demand is a frame of `regPeak₀` word slots, by interval-coloring the statically inferred live ranges.
+Buffers: the live footprint = sum of buffer lengths = exactly what the dynamic profile charges, and that is the only buffer bound proved.
+What an allocator needs on top of the live words is its own business ([Limitations](05-limitations.md)): a reclaiming allocator needs the live words plus metadata and fragmentation; a non-reclaiming bump arena needs the cumulative allocation, which during a run is at most the running time when `1 ≤ allocPerWord`, not a multiple of the peak; fixed per-buffer regions need the sum of their capacities.
+No shrinking policy or amortization argument is needed inside the backend, since lengths change only at explicit `memResize`/`memResizeI` instructions (amortized growth, as in the corpus `GrowVec`, is a library-level argument over those explicit resizes).
+Registers: for straight-line code the file's physical demand is a frame of `regPeak outs` word slots, `outs` the registers holding results at exit, by interval-coloring the statically inferred live ranges.
+For branching code `regPeak` bounds the registers live at any one point, which is not a frame size: live ranges that cross an `ifNZ` join are not intervals, and coloring them can need more slots.
 On the model side the buffer identification is backed by the `State.liveMem` theorems: `d` is the exact change and `p` a true high-water mark of the absolute footprint.
 
 Supporting facts, all discharged by the machine's design rather than by proof:
 
 - The syntax of any program mentions finitely many registers and buffer names, both known statically.
   Registers become stack slots (L1-resident) or machine registers; each buffer becomes its own `Vec<u64>`.
-  No dynamic name ever needs resolving, and the certified peak live count (`Stmt.regPeak₀`), not the number of fresh names, is the physical register demand.
+  No dynamic name ever needs resolving, and the register demand is set by the live ranges (`Stmt.regPeak` with the results live at exit, exact for straight-line code), not by the number of fresh names.
 - Words are exactly `u64`; no bignum arithmetic can hide inside an instruction (this is why the DSL exists instead of measuring Lean's GMP-backed `Nat`).
 - No instruction other than `query` does hidden work the model fails to charge: the per-word charge on a resize's new length covers both the zero fill of the new words and a realloc's copy of the surviving prefix, and freeing a `u64` buffer has no per-element work.
 

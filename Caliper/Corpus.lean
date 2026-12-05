@@ -9,7 +9,8 @@ import Caliper.Corpus.GrowVec
 
 A set of small, complete programs exercising every instruction class of the
 machine, each pinned against the reference interpreter (`#guard_msgs` on
-concrete inputs) and the static register-liveness analysis (`Stmt.regPeak₀`),
+concrete inputs) and the static register-liveness analysis (`Stmt.regPeak`, with a program's result
+registers live at exit),
 with proved resource bounds for a representative few. The corpus doubles as
 the source of the differential RV64 test vectors (`CaliperTest/`, not part of
 this library).

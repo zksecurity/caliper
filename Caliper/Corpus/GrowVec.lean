@@ -370,7 +370,7 @@ def demo : Option (Array (Word 64) × ℕ × ℕ × ℤ × ℤ) :=
 
 /-- info: 4 -/
 #guard_msgs in
-#eval (pushCode (ι := Empty) (w := 64) 0).regPeak₀
+#eval (pushCode (ι := Empty) (w := 64) 0).regPeak {0}
 
 end GrowVec
 
