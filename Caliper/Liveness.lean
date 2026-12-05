@@ -666,11 +666,11 @@ profile (0, 0), working space 1. -/
 #guard_msgs in
 #eval let (r, c) := Build.build (Examples.nestedB (ι := Empty)); c.regPeak {r}
 
-/- `pairProg` (the array-of-pairs demo, 34 register names): inferred peak 3 with its
+/- `pairProg` (the array-of-pairs demo, 74 register names): inferred peak 5 with its
 result live at exit. With its buffer peak 4 (`pairDemo` pin in `Examples.lean`),
-working space 7, against the 38 a name count would give. -/
+working space 9, against the 78 a name count would give. -/
 
-/-- info: 3 -/
+/-- info: 5 -/
 #guard_msgs in
 #eval let (r, c) := Examples.pairProg (ι := Empty); c.regPeak {r}
 

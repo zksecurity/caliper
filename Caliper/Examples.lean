@@ -941,9 +941,9 @@ def demoScratch : Option (ℕ × ℤ × ℤ) :=
 access is compiled index arithmetic, so its cost is ordinary instruction cost. The
 demo allocates two zeroed pairs, stores both, reads `fst 1` (= 30) and `snd 0`
 (= 20), and returns their sum: value 50, memory (4, 4), the four buffer words
-charged at allocation, the stores themselves being memory-free. The 34 register
-names the straight-line expression code uses are not in the dynamic profile; their
-inferred live peak is pinned in `Liveness.lean`. -/
+charged at allocation, the stores themselves being memory-free. The 74 register
+names the expression code uses, the bounds checks included, are not in the dynamic
+profile; their inferred live peak is pinned in `Liveness.lean`. -/
 
 /-- The pair-demo program, named so `Liveness.lean` can pin its inferred
 register peak alongside the buffer numbers below. -/
@@ -963,5 +963,36 @@ def pairDemo : Option (Word 64 × ℤ × ℤ) :=
 /-- info: some (50#64, 4, 4) -/
 #guard_msgs in
 #eval pairDemo
+
+/-- Run a width-8 builder program from the initial state; `none` when it faults. -/
+def runPairs8 (p : Build Empty 8 Reg) : Option (Word 8) :=
+  let (r, c) := Build.build p
+  (run OSpec.empty .unit DImpl.abort 10000 c (State.init 8) ()).map
+    fun (s, _, _, _, _, _) => s.regs r
+
+/- Pair indices at width 8, where `2i` wraps for `i ≥ 128`. The last pair of a
+127-pair buffer (254 words) is in range; pair 128 of a 2-pair buffer would wrap to
+words 0 and 1, and faults instead; a 129-pair buffer would wrap to 2 words, and its
+allocation faults instead. -/
+
+/-- info: some 2#8 -/
+#guard_msgs in
+#eval runPairs8 do
+  let pb ← Build.mkPairBuf 127
+  pb.set 126 1 2
+  pb.snd 126
+
+/-- info: none -/
+#guard_msgs in
+#eval runPairs8 do
+  let pb ← Build.mkPairBuf 2
+  pb.set 128 1 2
+  pb.fst 0
+
+/-- info: none -/
+#guard_msgs in
+#eval runPairs8 do
+  let pb ← Build.mkPairBuf 129
+  pb.fst 0
 
 end Caliper.Examples

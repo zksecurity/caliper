@@ -308,30 +308,46 @@ structure PairBuf (w : ℕ) where
   buf : Buf w
 
 /-- Allocate an array of `nPairs` zeroed pairs: 2·nPairs words, charged now, so
-field stores are memory-free. -/
+field stores are memory-free. Faults when 2·nPairs does not fit in a word
+(`nPairs ≥ 2^(w-1)`), rather than allocating the wrapped length: the guard loads
+from the buffer while it is still empty. -/
 def Build.mkPairBuf (nPairs : Exp w) : Build ι w (PairBuf w) := do
-  let b ← Mem.alloc (2 * nPairs)
+  let rn ← Build.compileExp nPairs
+  let carry ← Build.var (Exp.mulhi rn 2)
+  let b : Buf w := ⟨← Build.freshBuf⟩
+  b.free
+  Build.if_ carry (do let _ ← b.load 0)
+  Build.emit (.memResize b.id (← Build.compileExp (2 * (rn : Exp w))))
   return ⟨b⟩
 
 namespace PairBuf
 
-/-- Write pair `i`: two stores, at `2i` and `2i + 1`. -/
+/-- Word index of field `k` (0 or 1) of pair `i`: `2i + k`, or the all-ones word
+when `2i` does not fit in a word. A buffer allocated by `mkPairBuf` has fewer than
+`2^w` words, so the all-ones index is out of range and the access faults, as it must for
+a pair index past the end; a wrapped `2i` could land inside the buffer instead. -/
+def index (i : Exp w) (k : ℕ) : Exp w :=
+  (2 * i + .lit (BitVec.ofNat w k)) ||| (0 - Exp.mulhi i 2)
+
+/-- Write pair `i`: two stores, at `2i` and `2i + 1`; faults when `i` is past the
+end. -/
 def set (pb : PairBuf w) (i x y : Exp w) : Build ι w Unit := do
-  pb.buf.store (2 * i) x
-  pb.buf.store (2 * i + 1) y
+  let ri ← Build.compileExp i
+  pb.buf.store (index ri 0) x
+  pb.buf.store (index ri 1) y
 
 /-- Number of pairs, in a fresh register. -/
 def size (pb : PairBuf w) : Build ι w Reg := do
   let n ← pb.buf.len
   Build.var ((n : Exp w) / 2)
 
-/-- First component of pair `i`. -/
+/-- First component of pair `i`; faults when `i` is past the end. -/
 def fst (pb : PairBuf w) (i : Exp w) : Build ι w Reg :=
-  pb.buf.load (2 * i)
+  pb.buf.load (index i 0)
 
-/-- Second component of pair `i`. -/
+/-- Second component of pair `i`; faults when `i` is past the end. -/
 def snd (pb : PairBuf w) (i : Exp w) : Build ι w Reg :=
-  pb.buf.load (2 * i + 1)
+  pb.buf.load (index i 1)
 
 end PairBuf
 
