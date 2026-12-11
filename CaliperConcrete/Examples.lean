@@ -65,7 +65,7 @@ theorem holds : sumSpec.Holds prog :=
       exact (ProbSpaceTriple.of_spaceTriple (space i.1 i.2) fun _ => True).conseq
         (fun _ _ h => ⟨h, trivial⟩) (fun _ _ h => h.1) le_rfl le_rfl)
 
-/-- info: `CaliperConcrete.Sum.prog` is written out as `CaliperConcrete.Sum.prog.witness`, digest 27660242926275007846916638764669850958472641459400510896208859340834294481927 -/
+/-- info: `CaliperConcrete.Sum.prog` is written out as `CaliperConcrete.Sum.prog.witness`, digest 0xdcdcc4e91e1b1f6b5b2a2001119ed0be90741072a9b80f7d1e7c234dc2edc1ee -/
 #guard_msgs in
 concrete_program prog
 
@@ -74,10 +74,10 @@ def SumClaim : ℕ → Prop := ConcreteRuntime sumSpec
 
 /-- The witness is `prog`'s tree, written out as `prog.witness`. -/
 theorem sumClaim :
-    SumClaim 27660242926275007846916638764669850958472641459400510896208859340834294481927 :=
-  ⟨prog.witness, ⟨prog, prog.witness_eq, holds⟩, prog.witness.concrete⟩
+    SumClaim 0xdcdcc4e91e1b1f6b5b2a2001119ed0be90741072a9b80f7d1e7c234dc2edc1ee :=
+  ⟨prog.witness, ⟨prog, prog.witness_eq, holds⟩, by concrete_tree⟩
 
-/-- info: accepted: `CaliperConcrete.Sum.sumClaim` commits to 27660242926275007846916638764669850958472641459400510896208859340834294481927 -/
+/-- info: accepted: `CaliperConcrete.Sum.sumClaim` commits to 0xdcdcc4e91e1b1f6b5b2a2001119ed0be90741072a9b80f7d1e7c234dc2edc1ee -/
 #guard_msgs (substring := true) in
 #check_claim sumClaim : SumClaim
 
@@ -85,7 +85,7 @@ theorem sumClaim :
 def readsBack {ι : Type} [Encodable ι] [DecidableEq ι] (claimThm claim : Lean.Name)
     (p : Stmt ι 64) : Lean.MetaM Unit := do
   let (_, g) ← Concrete.Check.check claimThm (Lean.mkConst claim)
-  unless (← (Stmt.ofDagNamed? ι 64 g).run' {}) == some p do throwError "decodes to another program"
+  unless Stmt.ofDag? ι 64 g == some p do throwError "decodes to another program"
 
 run_meta readsBack ``sumClaim ``SumClaim prog
 
@@ -106,7 +106,7 @@ def AnyProgram : ℕ → Prop := ConcreteProgram (ι := Empty) (w := 64) fun _ =
 /-- A claim for the named program `p`. -/
 macro "any_claim " p:ident : term =>
   `(⟨$(Lean.mkIdent (p.getId ++ `witness)), ⟨$p, $(Lean.mkIdent (p.getId ++ `witness_eq)), trivial⟩,
-    $(Lean.mkIdent (p.getId ++ `witness ++ `concrete))⟩)
+    by concrete_tree⟩)
 
 /-- `n` moves, then `skip`, nested to the right: a tree of depth `n`. -/
 def line : ℕ → Stmt Empty 64
@@ -116,7 +116,7 @@ def line : ℕ → Stmt Empty 64
 /-- A thousand instructions. -/
 def thousand : Stmt Empty 64 := line 1000
 
-/-- info: `CaliperConcrete.Sum.thousand` is written out as `CaliperConcrete.Sum.thousand.witness`, digest 34072996403697460629434382900460948166647304397771571235328328965674644707274 -/
+/-- info: `CaliperConcrete.Sum.thousand` is written out as `CaliperConcrete.Sum.thousand.witness`, digest 0x5c4e1fe428e7ddac65f70c96fe0ff8327fb4f256c9ec09e81b84de62b45d79f1 -/
 #guard_msgs in
 concrete_program thousand
 
@@ -124,15 +124,15 @@ concrete_program thousand
 references in its tree, and the kernel does not unfold them. -/
 def importer : Stmt Empty 64 := .seq thousand (.seq prog (.seq (.mov 3 4) (.seq prog thousand)))
 
-/-- info: `CaliperConcrete.Sum.importer` is written out as `CaliperConcrete.Sum.importer.witness`, digest 107121619821525636278675429082581073737704130627757377093755612694220353484397 -/
+/-- info: `CaliperConcrete.Sum.importer` is written out as `CaliperConcrete.Sum.importer.witness`, digest 0xcf3970d19af470c9dd5e34e574ec566f6e2c154ad0bb6883e481138f40823889 -/
 #guard_msgs in
 concrete_program importer
 
 theorem importerClaim :
-    AnyProgram 107121619821525636278675429082581073737704130627757377093755612694220353484397 :=
+    AnyProgram 0xcf3970d19af470c9dd5e34e574ec566f6e2c154ad0bb6883e481138f40823889 :=
   any_claim importer
 
-/-- info: accepted: `CaliperConcrete.Sum.importerClaim` commits to 107121619821525636278675429082581073737704130627757377093755612694220353484397 -/
+/-- info: accepted: `CaliperConcrete.Sum.importerClaim` commits to 0xcf3970d19af470c9dd5e34e574ec566f6e2c154ad0bb6883e481138f40823889 -/
 #guard_msgs (substring := true) in
 #check_claim importerClaim : AnyProgram
 
@@ -142,12 +142,12 @@ run_meta do
   unless cs.contains ``thousand.witness && cs.contains ``prog.witness do
     throwError "unexpected references: {cs}"
 
--- Read back, with each named program decoded once.
+-- Read back, with each named program read once.
 run_meta readsBack ``importerClaim ``AnyProgram importer
 
 -- References do not change the commitment: the digest is that of the tree written out in full.
-#guard importer.tree.digest =
-  107121619821525636278675429082581073737704130627757377093755612694220353484397
+#guard importer.tree.digest? = some
+  0xcf3970d19af470c9dd5e34e574ec566f6e2c154ad0bb6883e481138f40823889
 
 /-- A program that inspects a named program instead of placing it cannot be named. -/
 def inspects : Stmt Empty 64 := match thousand with | .seq a _ => a | _ => .skip
@@ -172,11 +172,11 @@ theorem notWrittenOut_eq : notWrittenOut = thousand.witness :=
   Classical.choose_spec (⟨thousand.witness, rfl⟩ : ∃ t, t = thousand.witness)
 
 theorem notWrittenOutClaim :
-    AnyProgram 34072996403697460629434382900460948166647304397771571235328328965674644707274 :=
+    AnyProgram 0x5c4e1fe428e7ddac65f70c96fe0ff8327fb4f256c9ec09e81b84de62b45d79f1 :=
   ⟨notWrittenOut, ⟨thousand, thousand.witness_eq.trans notWrittenOut_eq.symm, trivial⟩,
-    notWrittenOut_eq ▸ thousand.witness.concrete⟩
+    by rw [notWrittenOut_eq]; concrete_tree⟩
 
-/-- error: `CaliperConcrete.Sum.notWrittenOutClaim`: `CaliperConcrete.Sum.notWrittenOut` is not written out: not a witness term -/
+/-- error: `CaliperConcrete.Sum.notWrittenOutClaim`: not a witness term -/
 #guard_msgs in
 #check_claim notWrittenOutClaim : AnyProgram
 
@@ -189,24 +189,24 @@ def doubling : ℕ → Stmt Empty 64
 once, and the kernel checks the tree without expanding it. -/
 def million : Stmt Empty 64 := doubling 20
 
-/-- info: `CaliperConcrete.Sum.million` is written out as `CaliperConcrete.Sum.million.witness`, digest 62071572002328010715027603654270998624019321242179446338587555139774397867031 -/
+/-- info: `CaliperConcrete.Sum.million` is written out as `CaliperConcrete.Sum.million.witness`, digest 0x16b9fb8b6df31935d73acc0b1442feba76525f510956372312810308bf156f5d -/
 #guard_msgs in
 concrete_program million
 
 theorem millionClaim :
-    AnyProgram 62071572002328010715027603654270998624019321242179446338587555139774397867031 :=
+    AnyProgram 0x16b9fb8b6df31935d73acc0b1442feba76525f510956372312810308bf156f5d :=
   any_claim million
 
-/-! The claim's DAG is one reference, to `million.witness`, whose DAG has 24 nodes
-(21 statements, 3 numbers); it decodes to a statement whose two halves are one object at every
-level. -/
+/-! The claim's DAG is that of `million.witness`, 24 nodes (21 statements, 3 numbers), read
+through the name; it decodes to a statement whose two halves are one object at every level. -/
 run_meta do
+  let env ← Lean.getEnv
   let (_, g) ← Concrete.Check.check ``millionClaim (Lean.mkConst ``AnyProgram)
-  let .ok h := Witness.readDag (← Lean.getConstInfo ``million.witness).value!
+  let .ok h := Witness.readDag env (← Lean.getConstInfo ``million.witness).value!
     | throwError "not a witness term"
-  unless g.nodes.size == 1 && h.nodes.size == 24 do
+  unless g.nodes.size == 24 && h.nodes.size == 24 do
     throwError "the DAGs have {g.nodes.size} and {h.nodes.size} nodes"
-  let some q ← (Stmt.ofDagNamed? Empty 64 g).run' {} | throwError "not decoded"
+  let some q := Stmt.ofDag? Empty 64 g | throwError "not decoded"
   let rec shared : Stmt Empty 64 → ℕ → Bool
     | .seq a b, n + 1 => Witness.addr a == Witness.addr b && shared a n
     | a, 0 => a == .mov 0 1
@@ -255,17 +255,17 @@ def whole : ℕ → ℕ → Stmt Empty 64
   | i, k + 1 => .seq (whole i k) (whole (i + 2 ^ k) k)
 
 theorem genClaim :
-    AnyProgram 92988932376077661571550177821622890458540434859727565700481193572225645970811 :=
+    AnyProgram 0xbf9031cfd89b7b2a527bbfb5af3196e28a4233b43900ecc2257b21dad00ffc9b :=
   any_claim gen.node14
 
-/-- info: accepted: `CaliperConcrete.Sum.genClaim` commits to 92988932376077661571550177821622890458540434859727565700481193572225645970811 -/
+/-- info: accepted: `CaliperConcrete.Sum.genClaim` commits to 0xbf9031cfd89b7b2a527bbfb5af3196e28a4233b43900ecc2257b21dad00ffc9b -/
 #guard_msgs (substring := true) in
 #check_claim genClaim : AnyProgram
 
 -- The pieces add up to the program written in one piece, with the same commitment.
 run_meta readsBack ``genClaim ``AnyProgram (whole 0 4)
-#guard (whole 0 4).tree.digest =
-  92988932376077661571550177821622890458540434859727565700481193572225645970811
+#guard (whole 0 4).tree.digest? = some
+  0xbf9031cfd89b7b2a527bbfb5af3196e28a4233b43900ecc2257b21dad00ffc9b
 
 /-! ## Named leaves
 
@@ -274,28 +274,28 @@ tag or a register is still the program's tree, so its claim is accepted, and it 
 
 /-- The number `0`, named. -/
 def tagZero : Concrete.Tree := .leaf []
-/-- info: `CaliperConcrete.Sum.tagZero` is a named witness with digest 94489558978114413859232861766152864244684886945114881688043395663883097494365 -/
+/-- info: `CaliperConcrete.Sum.tagZero` is a named witness with digest 0xa8d09c0cea22ae3e1d85788ed488e3b16d32bf23f1e9c2566d83bfdb792cc12f -/
 #guard_msgs in
 concrete_witness tagZero
 
 /-- `skip`, with its tag named. -/
 def namedSkip : Concrete.Tree := .node [tagZero]
-/-- info: `CaliperConcrete.Sum.namedSkip` is a named witness with digest 48787060154890615460026460191709304629121112690527883337433383751994323133203 -/
+/-- info: `CaliperConcrete.Sum.namedSkip` is a named witness with digest 0x52191f64f9ed18a01cf17ed819d62f155766450f496df192fd06f20e5d6d6428 -/
 #guard_msgs in
 concrete_witness namedSkip
 
 theorem namedSkipClaim :
-    AnyProgram 48787060154890615460026460191709304629121112690527883337433383751994323133203 :=
-  ⟨namedSkip, ⟨.skip, rfl, trivial⟩, namedSkip.concrete⟩
+    AnyProgram 0x52191f64f9ed18a01cf17ed819d62f155766450f496df192fd06f20e5d6d6428 :=
+  ⟨namedSkip, ⟨.skip, rfl, trivial⟩, by concrete_tree⟩
 
-/-- info: accepted: `CaliperConcrete.Sum.namedSkipClaim` commits to 48787060154890615460026460191709304629121112690527883337433383751994323133203 -/
+/-- info: accepted: `CaliperConcrete.Sum.namedSkipClaim` commits to 0x52191f64f9ed18a01cf17ed819d62f155766450f496df192fd06f20e5d6d6428 -/
 #guard_msgs (substring := true) in
 #check_claim namedSkipClaim : AnyProgram
 run_meta readsBack ``namedSkipClaim ``AnyProgram (.skip : Stmt Empty 64)
 
 /-- Register `3`, named. -/
 def reg3 : Concrete.Tree := .leaf [BitVec.ofNat (nat_lit 8) (nat_lit 3)]
-/-- info: `CaliperConcrete.Sum.reg3` is a named witness with digest 95232764969544573802726956679595390108016847104616116472486846351239425946531 -/
+/-- info: `CaliperConcrete.Sum.reg3` is a named witness with digest 0x151fc958ad33cfc54c90749aa80f6aa3c2477700e25ac0ceb82664c8f4c8805a -/
 #guard_msgs in
 concrete_witness reg3
 
@@ -304,15 +304,15 @@ def namedMovs : Concrete.Tree :=
   .node [.leaf [BitVec.ofNat (nat_lit 8) (nat_lit 1)],
     .node [.leaf [BitVec.ofNat (nat_lit 8) (nat_lit 4)], reg3, .leaf [BitVec.ofNat (nat_lit 8) (nat_lit 1)]],
     .node [.leaf [BitVec.ofNat (nat_lit 8) (nat_lit 4)], .leaf [BitVec.ofNat (nat_lit 8) (nat_lit 2)], reg3]]
-/-- info: `CaliperConcrete.Sum.namedMovs` is a named witness with digest 70437689145128626356456113580336022727611942310861116221669121776548879472298 -/
+/-- info: `CaliperConcrete.Sum.namedMovs` is a named witness with digest 0xa937f769970e3ee27a1fd5b6b97a2e2615b80e89d793807d2e89cfb44fbf392a -/
 #guard_msgs in
 concrete_witness namedMovs
 
 theorem namedMovsClaim :
-    AnyProgram 70437689145128626356456113580336022727611942310861116221669121776548879472298 :=
-  ⟨namedMovs, ⟨.mov 3 1 ;; .mov 2 3, rfl, trivial⟩, namedMovs.concrete⟩
+    AnyProgram 0xa937f769970e3ee27a1fd5b6b97a2e2615b80e89d793807d2e89cfb44fbf392a :=
+  ⟨namedMovs, ⟨.mov 3 1 ;; .mov 2 3, rfl, trivial⟩, by concrete_tree⟩
 
-/-- info: accepted: `CaliperConcrete.Sum.namedMovsClaim` commits to 70437689145128626356456113580336022727611942310861116221669121776548879472298 -/
+/-- info: accepted: `CaliperConcrete.Sum.namedMovsClaim` commits to 0xa937f769970e3ee27a1fd5b6b97a2e2615b80e89d793807d2e89cfb44fbf392a -/
 #guard_msgs (substring := true) in
 #check_claim namedMovsClaim : AnyProgram
 run_meta readsBack ``namedMovsClaim ``AnyProgram (.mov 3 1 ;; .mov 2 3 : Stmt Empty 64)
