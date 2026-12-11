@@ -2,14 +2,11 @@
 
 Status: `Caliper.Spec` is part of the core library. `ConcreteRuntime` is in the opt-in library
 `CaliperConcrete`, which is not a default target and which nothing in `Caliper`,
-`CaliperExamples` or `CaliperTest` imports; CI builds it (`lake build --wfail Concrete
+`CaliperExamples` or `CaliperTest` imports; CI builds it (`lake build --wfail
 CaliperConcrete`). The first design, for the pre-oracle machine (`Stmt w`, fixed tape), was
 reviewed once by Astra and its findings are addressed below; named programs and the oracle port
-encoding were added after that review and have not been reviewed. Concrete's core is vendored
-from zksecurity/concrete@`2873af7` (without the specification module), with named witnesses
-added, because the two repositories use different Lean toolchains. It is cut down to what
-Caliper uses: claims about trees only (no number claims, no stated-value claims), no `witness%`,
-no `concrete_tree` tactic, no instance-based digests and no hex output.
+encoding were added after that review and have not been reviewed. Concrete is a Lake dependency
+(zksecurity/concrete, pinned by commit in `lakefile.lean`, on Caliper's Lean and Mathlib).
 
 ## Requirement
 
@@ -67,22 +64,24 @@ This replaces the first design's fixed-tape `Spec` (cost model, tape, determinis
 
 ## Concrete runtime claims: `CaliperConcrete`
 
-The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.lean`).
+The library depends on `Caliper` and on Concrete. From Concrete it uses:
 
-- **Concrete: named witnesses.** A witness term may contain a constant `n`, a `Tree` definition
-  whose value is itself a witness term, in place of the subtree it names. `concrete_witness n`
-  (or `Witness.register`) reads the value once and proves `n.concrete : ConcreteTree n D`, so
-  that a later proof uses `n.concrete` instead of hashing `n` again. `#check_claim` reads every
-  named witness a claim refers to from its definition (`Witness.readWitness`), once each,
-  refuses one that is not written out, and computes its digest. There is no registry: the only
-  state is the declarations, which the kernel checks. A reference becomes a node `Node.ref n`.
-  The digest of a tree is unchanged by naming parts of it: a reference has the digest of the
-  tree it names, so the commitment is the Merkle digest of the tree written out in full.
+- **Concrete trees.** `ConcreteTree t D := t.digest? = some D ∧ Typical D`, where
+  `Typical D := 2 ^ 128 ≤ D` is the gate that makes a proof evaluate SHA3 on the tree (see
+  Concrete's README). Digests are SHA3-256 read big-endian, written as hex numerals.
+- **Named witnesses.** A witness term may contain a constant `n`, a `Tree` definition whose
+  value is itself a witness term, in place of the subtree it names. `concrete_witness n` (or
+  `Witness.register`) reads the value once and proves `n.digest : n.digest? = some D`, which
+  `concrete_tree` then uses instead of hashing `n` again. `#check_claim` reads every named
+  witness a claim refers to from its definition, once each, refuses one that is not written out,
+  and returns one self-contained DAG. There is no registry: the only state is the declarations,
+  which the kernel checks. The digest of a tree is unchanged by naming parts of it, so the
+  commitment is the Merkle digest of the tree written out in full.
 
 - **The encoding** (`CaliperConcrete/Program.lean`). `Stmt.tree : Stmt ι w → Concrete.Tree`,
   for `[Encodable ι]`. A statement is `node (tag :: operands)`. Numbers (registers, buffers,
-  immediates, word values, operator indices) are leaves holding their shortest little-endian
-  bytes (`Tree.ofNat`); sub-statements are children. A port is the number `Encodable.encode o`,
+  immediates, word values, operator indices) are leaves holding their shortest big-endian
+  bytes (`num`); sub-statements are children. A port is the number `Encodable.encode o`,
   and a call `.query o dsts args` is the flat node `[3, encode o, |dsts|, dsts…, args…]`, the
   length of `dsts` fixing the split. A tape draw is a call to the tape port and has no tag of its
   own. `TapeOp` has code `0`; `Sum` and `Empty` use Mathlib's instances (`inl a` at `2a`, `inr b`
@@ -92,8 +91,8 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
   (ports through `Encodable.encodek`), so the encoding is injective (`Stmt.tree_injective`).
   `Stmt.ofDag? ι w` decodes the DAG that `#check_claim` returns bottom-up, once per distinct
   node, keeping the sharing. Both use one per-node decoder, `decodeNode`.
-- `ConcreteProgram R D := ClaimTree (fun t => ∃ c, c.tree = t ∧ R c) D`: some program with
-  property `R` has a tree with digest `D`. This is an ordinary Concrete claim, so Concrete's
+- `ConcreteProgram R D := ∃ t, (∃ c, c.tree = t ∧ R c) ∧ ConcreteTree t D`: some program with
+  property `R` has a concrete tree with digest `D`. This is Concrete's claim shape, so Concrete's
   `#check_claim` checks it unchanged and reads the tree back. `ConcreteProgram.extract` proves
   that the tree decodes to a program with property `R`.
 - **`ConcreteRuntime Sp D := ConcreteProgram Sp.Holds D`**: some program meeting the
@@ -102,7 +101,7 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
 - **Named programs** (`CaliperConcrete/Named.lean`). `concrete_program p` names a program
   `p : Stmt ι w`: it defines `p.witness`, the tree of `p` written out, proves
   `p.witness_eq : p.tree = p.witness`, and registers `p.witness`. A claim about `p` uses
-  `⟨p.witness, ⟨p, p.witness_eq, …⟩, p.witness.concrete⟩`.
+  `⟨p.witness, ⟨p, p.witness_eq, …⟩, by concrete_tree⟩`.
   - *Imports.* Each named program `q` of `p`'s own type that `p`'s definition mentions as a
     constant becomes a reference to `q.witness`. Write `p = G q`. `G` is evaluated with compiled
     code on a fresh stand-in object for `q`, and the encoder leaves a hole where the stand-in is.
@@ -135,15 +134,12 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
     `mapO`) is not a hole: it is evaluated and written out in place, which is correct but costs
     its size. A named program reached only through another definition (a function of `p` that
     mentions `q` internally) is not detected and is written out again.
-- `Stmt.ofDagNamed? ι w` decodes a claim's DAG, reading and decoding each referenced witness once
-  (memoized), and keeps the sharing. A referenced witness may be a number (a tag or a register
-  named with `concrete_witness`) as well as a program; both decode.
 
 ## How the properties are tied
 
 - **Same program, by construction.** The bounds are ordinary theorems about one constant,
   `prog`. The claim's proof is `⟨prog.witness, ⟨prog, prog.witness_eq, holds⟩,
-  prog.witness.concrete⟩`: the written-out witness must equal `prog.tree` (checked by the
+  by concrete_tree⟩`: the written-out witness must equal `prog.tree` (checked by the
   kernel), and `Sp.Holds prog` is built from those theorems. Two separate existentials,
   `(∃ c, Time c) ∧ (∃ c, Mem c)`, would not be tied, and a shared digest ties only up to a SHA3
   collision.
@@ -162,19 +158,19 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
 - **Readback.** Readback is the argument that the committed tree is the program: every tree a
   claim accepts decodes back to a program with the claimed property. `Stmt.ofTree?` on the
   expanded tree is the proved decoder (`Stmt.ofTree?_tree`, `ConcreteProgram.extract`).
-  `#check_claim` returns the minimal DAG of the witness, with named witnesses as references, and
-  `Stmt.ofDagNamed?` decodes that DAG with the same per-node decoder, keeping the sharing, so a
+  `#check_claim` returns the minimal DAG of the witness, named witnesses read in place, and
+  `Stmt.ofDag?` decodes that DAG with the same per-node decoder, keeping the sharing, so a
   consumer gets the program without expanding it; its traversal is not itself proved. Every
   accepted tree decodes, including one that names a number (a tag or a register) rather than a
   program; the examples check both cases. Both rest on Concrete's reader and its trust
-  conditions (`Concrete/Check.lean`; Part II of the extraction note).
+  conditions (Concrete's `Concrete/Check.lean`; Part II of the extraction note).
   `#check_claim` reads each referenced witness's definition, a declaration the kernel has
   checked (after a replay, for untrusted files), and no other environment state, so a verifier
   has nothing to rebuild; checking a claim reads each named witness once (linear in the program
   written out). `ConcreteProgram.extract` proves the
   remaining step: the tree decodes to a program satisfying the claim. The claim as a
-  proposition does not force a written-out witness (for any `c`,
-  `ConcreteProgram (fun _ => True) c.tree.digest` holds by reflexivity); only acceptance by
+  proposition forces SHA3 to be evaluated on the tree (through `Typical`, under Concrete's
+  assumption), but not that the tree is written out in the proof; only acceptance by
   `#check_claim` does, so a consumer that needs the program must require it.
 
 ## Optionality
@@ -196,8 +192,8 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
   `#check_claim` accepts the `ConcreteRuntime` claim, the extracted DAG decodes to the program,
   and a consumer recovers one `ProbTriple`.
 - `thousand`, a straight line of 1,000 instructions, named. `importer` uses `thousand` and the
-  sum program twice each; its witness refers to both by name, its claim is accepted with a
-  one-node witness (a reference), it decodes back to `importer`, and its digest equals the digest
+  sum program twice each; its witness refers to both by name, its claim is accepted, the
+  DAG reads both through their names, it decodes back to `importer`, and its digest equals the digest
   of its tree written out in full.
 - `million` (`doubling 20`, 2²⁰ moves built with sharing, not named in parts): named and
   claimed; its witness's DAG has 24 nodes and decodes to a statement whose two halves are one
@@ -224,7 +220,7 @@ The library depends on `Caliper` and on the vendored `Concrete` (root `Concrete.
 `CaliperConcrete/Axioms.lean` pins `#print axioms` for the encoding theorems,
 `ConcreteProgram.extract`, `ConcreteRuntime.program`, `Spec.Holds.probTriple` and the claim
 theorems (`propext`, `Classical.choice`, `Quot.sound` only), and scans every theorem and
-definition of the library, the generated `witness_eq` and `witness.concrete` included.
+definition of the library, the generated `witness_eq` and `witness.digest` included.
 
 The first design's measurements, on the same encoder and kernel check (outside the test suite):
 64 and 256 generated chunks (8 instructions each) both take about 134 ms per chunk at the same
@@ -243,12 +239,12 @@ previous, costs about 18 ms per step for 100 and for 400 steps.
 - **Whole-program passes outside building.** `#check_claim`'s axiom collection walks every
   declaration the claim depends on, so checking a claim costs the whole program once (checking
   every intermediate claim would be quadratic), and for an oracle program the whole proof of its
-  specification. `Stmt.ofDagNamed?` materializes the program, shared, for a consumer that wants
+  specification. `Stmt.ofDag?` materializes the program, shared, for a consumer that wants
   it.
 - **Depth.** `seq` is binary, so `n` straight-line instructions give a tree of depth `n`.
   4,000 worked at default limits; the limit was not searched. Naming parts keeps each tree shallow.
 - **Decoder.** `Stmt.ofTree?` is a left inverse, not a validator: it accepts `[0]` as well as
-  `[]` for zero, reduces an immediate modulo `2 ^ w`, and splits a call's register leaves at the
+  `[]` for zero, and leading zero bytes, reduces an immediate modulo `2 ^ w`, and splits a call's register leaves at the
   announced length whatever their number. A claim's tree is always the canonical encoding (the
   claim says `c.tree = t`); a tree from elsewhere should be re-encoded and compared.
 - **Word width and port type.** The tree records neither `w` (`imm 0 255` has the same tree at
@@ -260,5 +256,3 @@ previous, costs about 18 ms per step for 100 and for 400 steps.
   state is outside it, and freeing then reallocating the same amount stays within a zero bound.
   Caliper's `SpaceBound` (with registers) or `Stmt.AllocFree` are the alternatives if those
   matter; `Spec` would need a field for them.
-- **Toolchains.** A real integration needs Caliper to depend on Concrete with one toolchain;
-  here Concrete's core is copied in.

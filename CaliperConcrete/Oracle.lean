@@ -53,7 +53,7 @@ theorem gameHolds : gameRuntime.Holds gameProg :=
   Spec.Holds.of_probTriple (T := fun _ => (gameTime .unit : ℝ≥0∞)) (B := fun _ => (0, 0))
     rfl rfl fun T₀ => game_spec .unit T₀
 
-/-- info: `CaliperConcrete.Oracle.gameProg` is written out as `CaliperConcrete.Oracle.gameProg.witness`, digest 20184881423468929123113848316903066309683831342630502172916781256380342861984 -/
+/-- info: `CaliperConcrete.Oracle.gameProg` is written out as `CaliperConcrete.Oracle.gameProg.witness`, digest 0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7 -/
 #guard_msgs in
 concrete_program gameProg
 
@@ -61,10 +61,10 @@ concrete_program gameProg
 def GameClaim : ℕ → Prop := ConcreteRuntime gameRuntime
 
 theorem gameClaim :
-    GameClaim 20184881423468929123113848316903066309683831342630502172916781256380342861984 :=
-  ⟨gameProg.witness, ⟨gameProg, gameProg.witness_eq, gameHolds⟩, gameProg.witness.concrete⟩
+    GameClaim 0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7 :=
+  ⟨gameProg.witness, ⟨gameProg, gameProg.witness_eq, gameHolds⟩, by concrete_tree⟩
 
-/-- info: accepted: `CaliperConcrete.Oracle.gameClaim` commits to 20184881423468929123113848316903066309683831342630502172916781256380342861984 -/
+/-- info: accepted: `CaliperConcrete.Oracle.gameClaim` commits to 0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7 -/
 #guard_msgs (substring := true) in
 #check_claim gameClaim : GameClaim
 
@@ -73,10 +73,10 @@ run_meta Sum.readsBack ``gameClaim ``GameClaim gameProg
 
 -- Ports are encoded: the commitment is to this program's tree, and the same code with its ports
 -- swapped has another digest.
-#guard gameProg.tree.digest =
-  20184881423468929123113848316903066309683831342630502172916781256380342861984
-#guard (game.mapO (Sum.swap : G → ROIdx ⊕ TapeOp) : Stmt _ 64).tree.digest ≠
-  20184881423468929123113848316903066309683831342630502172916781256380342861984
+#guard gameProg.tree.digest? = some
+  0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7
+#guard (game.mapO (Sum.swap : G → ROIdx ⊕ TapeOp) : Stmt _ 64).tree.digest? ≠ some
+  0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7
 
 /-- A consumer of the claim gets the game's tree and one `ProbTriple`, against the specified
 implementation, for every initial table. -/
@@ -96,14 +96,14 @@ evaluated and written out in place, which is correct but costs its size. -/
 /-- The tape subroutine at width 64, named on its own. -/
 abbrev sample : Stmt TapeOp 64 := sample2
 
-/-- info: `CaliperConcrete.Oracle.sample` is written out as `CaliperConcrete.Oracle.sample.witness`, digest 13340591599732403271959437464485708968188562592009584606569540247113382527150 -/
+/-- info: `CaliperConcrete.Oracle.sample` is written out as `CaliperConcrete.Oracle.sample.witness`, digest 0xe6e96daf6ed5ae9a29c9e1cbdb797ef7370dca79ea3e07dd8570860d11bdd5b0 -/
 #guard_msgs in
 concrete_program sample
 
 /-- Two games around a renamed tape subroutine. -/
 def twoGames : Stmt G 64 := gameProg ;; sample.mapO Sum.inl ;; gameProg
 
-/-- info: `CaliperConcrete.Oracle.twoGames` is written out as `CaliperConcrete.Oracle.twoGames.witness`, digest 4196110509011449789814269225779016222695980462376410107869855814624919807325 -/
+/-- info: `CaliperConcrete.Oracle.twoGames` is written out as `CaliperConcrete.Oracle.twoGames.witness`, digest 0xfecc7adb3fc13b388ef702a7e91982bddc3536154826452aa30077a2580be690 -/
 #guard_msgs in
 concrete_program twoGames
 
@@ -117,17 +117,17 @@ run_meta do
 def AnyGame : ℕ → Prop := ConcreteProgram (ι := G) (w := 64) fun _ => True
 
 theorem twoGamesClaim :
-    AnyGame 4196110509011449789814269225779016222695980462376410107869855814624919807325 :=
-  ⟨twoGames.witness, ⟨twoGames, twoGames.witness_eq, trivial⟩, twoGames.witness.concrete⟩
+    AnyGame 0xfecc7adb3fc13b388ef702a7e91982bddc3536154826452aa30077a2580be690 :=
+  ⟨twoGames.witness, ⟨twoGames, twoGames.witness_eq, trivial⟩, by concrete_tree⟩
 
-/-- info: accepted: `CaliperConcrete.Oracle.twoGamesClaim` commits to 4196110509011449789814269225779016222695980462376410107869855814624919807325 -/
+/-- info: accepted: `CaliperConcrete.Oracle.twoGamesClaim` commits to 0xfecc7adb3fc13b388ef702a7e91982bddc3536154826452aa30077a2580be690 -/
 #guard_msgs (substring := true) in
 #check_claim twoGamesClaim : AnyGame
 
 -- Read back, the named game decoded once; the digest is that of the tree written out in full.
 run_meta Sum.readsBack ``twoGamesClaim ``AnyGame twoGames
-#guard twoGames.tree.digest =
-  4196110509011449789814269225779016222695980462376410107869855814624919807325
+#guard twoGames.tree.digest? = some
+  0xfecc7adb3fc13b388ef702a7e91982bddc3536154826452aa30077a2580be690
 
 -- The readback test fails on another program.
 /-- error: decodes to another program -/
