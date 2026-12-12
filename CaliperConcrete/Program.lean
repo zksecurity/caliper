@@ -24,11 +24,12 @@ number of register leaves), so a tree from elsewhere should be checked by re-enc
 decodes the DAG `#check_claim` returns, once per distinct node, keeping the sharing, with the
 same per-node decoder.
 
-A claim is `ConcreteProgram R D`: some program with property `R` has a concrete tree with
-digest `D`. `ConcreteRuntime Sp D` is the claim with `R := Sp.Holds` for a verifier-owned
-`Caliper.Spec`. Both have Concrete's claim shape, `∃ t, Q t ∧ ConcreteTree t D`, so
-`#check_claim` checks them and reads the tree back. That readback rests on Concrete's reader,
-as stated in Concrete's `Concrete/Check.lean`; this file proves the step from the tree to the
+The claim is `ConcreteRuntime Sp c D`: the program `c` meets the verifier-owned `Caliper.Spec`
+`Sp` (`Runtime Sp c`) and its tree has digest `D`. `#check_runtime` checks it. A claim that
+names only the digest is `ConcreteProgram R D`: some program with property `R` has a concrete
+tree with digest `D`. It has Concrete's claim shape, `∃ t, Q t ∧ ConcreteTree t D`, so
+`#check_claim` checks it and reads the tree back. That readback rests on Concrete's reader, as
+stated in Concrete's `Concrete/Check.lean`; this file proves the step from the tree to the
 program (`ConcreteProgram.extract`).
 -/
 
@@ -215,39 +216,93 @@ theorem ConcreteProgram.extract [Encodable ι] {R : Stmt ι w → Prop} {t : Tre
   obtain ⟨c, rfl, hc⟩ := h
   exact ⟨c, Stmt.ofTree?_tree c, hc⟩
 
-/-- **A concrete runtime claim.** `Runtime Sp`, with the program's tree: some program meeting
-the verifier's specification `Sp` (its interface, implementation, cost model, inputs, pre- and
-postcondition, and each selected time and memory bound, `Spec.Holds`) has a tree with digest
-`D`.
+/-- **A concrete runtime claim.** The program `c` meets the verifier's specification `Sp` (its
+interface, implementation, cost model, inputs, pre- and postcondition, and each selected time
+and memory bound, `Spec.Holds`), and its tree has digest `D`: `Runtime` plus Concrete.
 
-What it guarantees: when `#check_claim` accepts a theorem `ConcreteRuntime Sp D` (or a constant
-the verifier defined as `ConcreteRuntime Sp`), the program was written out in the build, its
-tree has digest `D` and decodes back to it (`ConcreteProgram.extract`), and that one program
-meets every bound `Sp` selects. Because `Sp` fixes one implementation and one pre- and
-postcondition for all bounds, they are about the same executions under the same law, and with
-both selected they recombine into one `ProbTriple` (`Spec.Holds.probTriple`).
+Why the program was computed: with `D` a numeral, `ConcreteTree c.tree D` includes
+`Typical D`, so it is proved only by computing SHA3 of a tree: the kernel evaluates `c.tree`,
+or the proof starts from another program whose digest was computed. The latter is `c` unless
+SHA3 has a collision, as the encoding is injective (`Stmt.tree_injective`). Either way a program
+with digest `D` was computed in the build, whatever term names `c`.
 
-What it does not guarantee: anything `Sp` does not say. The verifier owns `Sp` and must name
-the expected claim itself, as with any Concrete claim. `ConcreteProgram R` with a free `R`
-guarantees exactly `R`: a predicate that bounds the time of another program, or that states a
-time bound and a memory bound against two different implementations or contradictory
-postconditions, is accepted when true (the review findings recorded in
-`docs/concrete-programs.md`); `Spec` is what ties the bounds to one program and one execution
-law. The proposition itself does not force a written-out witness; only acceptance by
-`#check_claim` does. -/
-def ConcreteRuntime [Encodable ι] (Sp : Spec ι w) (D : ℕ) : Prop :=
-  ConcreteProgram Sp.Holds D
+What it guarantees: when `#check_runtime` accepts a theorem `claim D`, for a claim the verifier
+defined as `ConcreteRuntime Sp c`, that one program `c` meets every bound `Sp` selects and was
+computed in the build. Because `Sp` fixes one implementation and one pre- and postcondition for
+all bounds, they are about the same executions under the same law, and with both selected
+they recombine into one `ProbTriple` (`Spec.Holds.probTriple`).
 
-/-- A consumer of a runtime claim gets a program with the committed tree that meets `Sp`. -/
-theorem ConcreteRuntime.program [Encodable ι] {Sp : Spec ι w} {D : ℕ}
-    (h : ConcreteRuntime Sp D) : ∃ c : Stmt ι w, ConcreteTree c.tree D ∧ Sp.Holds c := by
-  obtain ⟨t, ⟨c, rfl, hc⟩, hd⟩ := h
-  exact ⟨c, hd, hc⟩
+What it does not guarantee: anything `Sp` does not say. The verifier owns `Sp` and `c`'s name
+and must name the expected claim itself. `ConcreteProgram R` with a free `R` guarantees exactly
+`R`: a predicate that bounds the time of another program, or that states a time bound and a
+memory bound against two different implementations or contradictory postconditions, is
+accepted when true (the review findings recorded in `docs/concrete-programs.md`); `Spec` is
+what ties the bounds to one program and one execution law. -/
+def ConcreteRuntime [Encodable ι] (Sp : Spec ι w) (c : Stmt ι w) (D : ℕ) : Prop :=
+  Runtime Sp c ∧ ConcreteTree c.tree D
 
 /-- A concrete runtime claim is a runtime claim. -/
-theorem ConcreteRuntime.runtime [Encodable ι] {Sp : Spec ι w} {D : ℕ}
-    (h : ConcreteRuntime Sp D) : Runtime Sp :=
-  let ⟨c, _, hc⟩ := h.program
-  ⟨c, hc⟩
+theorem ConcreteRuntime.runtime [Encodable ι] {Sp : Spec ι w} {c : Stmt ι w} {D : ℕ}
+    (h : ConcreteRuntime Sp c D) : Runtime Sp c :=
+  h.1
+
+/-- A concrete runtime claim gives the claim that names only the digest. -/
+theorem ConcreteRuntime.program [Encodable ι] {Sp : Spec ι w} {c : Stmt ι w} {D : ℕ}
+    (h : ConcreteRuntime Sp c D) : ConcreteProgram Sp.Holds D :=
+  ⟨c.tree, ⟨c, rfl, h.1⟩, h.2⟩
+
+/-! ## Checking a runtime claim -/
+
+namespace Check
+
+open Lean Elab Command Meta
+
+/-- Unfold `e`, at any transparency and with smart unfolding off, until its head is
+`ConcreteRuntime` with all its arguments. -/
+partial def unfoldRuntime (e : Expr) : MetaM Expr :=
+  withOptions (·.setBool `smartUnfolding false) (go e)
+where
+  go (e : Expr) : MetaM Expr := do
+    let e ← whnfCore e
+    if e.isAppOfArity ``ConcreteRuntime 6 then return e
+    match ← withTransparency .all (unfoldDefinition? e) with
+    | some e => go e
+    | none => throwError "the claim is not `ConcreteRuntime Sp c D`:{Witness.shown e}"
+
+/-- Check that the theorem `decl` proves `claim D` with `D` a numeral, using only the standard
+axioms, and that `claim D` is `ConcreteRuntime Sp c D`. Returns `D` and `c`. `claim` must be
+closed. -/
+def check (decl : Name) (claim : Expr) : MetaM (Nat × Expr) := do
+  let some info := (← getEnv).find? decl
+    | throwError "`{decl}` not found"
+  let .thmInfo _ := info
+    | throwError "`{decl}` is not a theorem"
+  for ax in ← collectAxioms decl do
+    unless Concrete.Check.allowedAxioms.contains ax do
+      throwError "`{decl}` depends on the axiom `{ax}`"
+  let .app f dE := info.type
+    | throwError "`{decl}` does not prove the expected claim:{Witness.shown info.type}"
+  unless f == claim do
+    throwError "`{decl}` does not prove the expected claim:{Witness.shown info.type}"
+  let some d := Concrete.Check.numeral? dE
+    | throwError "the digest in `{decl}` is not a numeral:{Witness.shown dE}"
+  let e ← unfoldRuntime info.type
+  unless e.appArg! == dE do
+    throwError "the claim is not `ConcreteRuntime Sp c D`:{Witness.shown e}"
+  return (d, e.appFn!.appArg!)
+
+/-- `#check_runtime thm : claim` runs `check` with `claim` elaborated here. -/
+elab "#check_runtime " id:ident " : " claim:term : command => do
+  let decl ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo id
+  let claim ← liftTermElabM do
+    let e ← Term.elabTerm claim (some (.forallE `D (.const ``Nat []) (.sort .zero) .default))
+    Term.synthesizeSyntheticMVarsNoPostponing
+    let e ← instantiateMVars e
+    if e.hasMVar || e.hasFVar then throwError "the claim must be closed"
+    return e
+  let (d, c) ← liftTermElabM <| check decl claim
+  logInfo m!"accepted: `{decl}`: `{c}` meets the specification, digest {Witness.hexDigest d}"
+
+end Check
 
 end Caliper

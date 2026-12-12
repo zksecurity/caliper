@@ -14,7 +14,8 @@ Three properties of a Caliper program, each optional:
 
 - **runtime**: an expected-time bound;
 - **memory**: a bound on buffer growth (net and peak);
-- **concreteness**: the program was written out in the build and can be read back.
+- **concreteness**: the program was computed in the build (and, for a claim that names only its
+  digest, written out in the proof and read back).
 
 A runtime or memory specification must be expressible without Concrete. When more than one
 property is claimed, they must be about the same program and the same executions. Programs are
@@ -96,11 +97,17 @@ The library depends on `Caliper` and on Concrete. From Concrete it uses:
   property `R` has a concrete tree with digest `D`. This is Concrete's claim shape, so Concrete's
   `#check_claim` checks it unchanged and reads the tree back. `ConcreteProgram.extract` proves
   that the tree decodes to a program with property `R`.
-- **`ConcreteRuntime Sp D := ConcreteProgram Sp.Holds D`**: some program meeting the
-  verifier-owned `Sp` has a tree with digest `D`. `ConcreteRuntime.program` gives the consumer
-  `∃ c, ConcreteTree c.tree D ∧ Sp.Holds c`, and `Spec.Holds.probTriple` one `ProbTriple`.
-  It is `Runtime Sp := ∃ c, Sp.Holds c` (in `Caliper.Spec`) with the program written out:
-  `ConcreteRuntime.runtime` forgets the tree.
+- **`ConcreteRuntime Sp c D := Runtime Sp c ∧ ConcreteTree c.tree D`**: the program `c` meets
+  the verifier-owned `Sp` (`Runtime Sp c := Sp.Holds c`, in `Caliper.Spec`), and its tree has
+  digest `D`. One `c` is in both conjuncts, so the bounds and the digest are about one program.
+  With `D` a numeral, `Typical D` makes the second conjunct provable only by computing SHA3 of
+  a tree: of `c.tree`, or of another program's tree, which equals it unless SHA3 has a
+  collision. So a program with digest `D` was computed in the build whatever term names `c`,
+  and `c` need not be written out in the proof. `#check_runtime thm : claim` checks the rest:
+  `thm` proves `claim D` for the verifier's `claim`, `D` is a numeral, `claim D` unfolds to
+  `ConcreteRuntime Sp c D`, and only the standard axioms are used. `ConcreteRuntime.runtime`
+  forgets the digest, `ConcreteRuntime.program` gives `ConcreteProgram Sp.Holds D`, and
+  `Spec.Holds.probTriple` one `ProbTriple`.
 - **Named programs** (`CaliperConcrete/Named.lean`). `concrete_program p` names a program
   `p : Stmt ι w`: it defines `p.witness`, the tree of `p` written out, proves
   `p.witness_eq : p.tree = p.witness`, and registers `p.witness`. A claim about `p` uses
@@ -182,8 +189,9 @@ The library depends on `Caliper` and on Concrete. From Concrete it uses:
   This is core Caliper (`import Caliper.Spec`); no Concrete module is built
   (`lake build Caliper` builds none), and the program may come from an existence argument.
 - Concreteness with any subset of the bounds: depend on `CaliperConcrete` and set `time` and
-  `space` in `Spec`. With neither, `ConcreteRuntime Sp` says only that the program was written
-  out and meets nothing else; with `ConcreteProgram (fun _ => True)` the same without a `Spec`.
+  `space` in `Spec`. With neither, `ConcreteRuntime Sp c` says only that `c` was computed and
+  meets nothing else; `ConcreteProgram (fun _ => True)` says that some program was written out,
+  without naming it.
 
 ## Worked examples and tests
 
@@ -192,8 +200,8 @@ The library depends on `Caliper` and on Concrete. From Concrete it uses:
 - `SumBuf.code 0` over no oracle (`Stmt Empty 64`). Its time bound (`6n + 5`) and memory bound
   (no buffer growth) are separate deterministic theorems. `sumSpec` (interface `OSpec.empty`,
   implementation `Impl.empty`) selects both, `holds` builds `Spec.Holds` through the two bridges,
-  `#check_claim` accepts the `ConcreteRuntime` claim, the extracted DAG decodes to the program,
-  and a consumer recovers one `ProbTriple`.
+  `#check_runtime` accepts the `ConcreteRuntime` claim and refuses it against another program's
+  claim or with a digest that is not a numeral, and a consumer recovers one `ProbTriple`.
 - `thousand`, a straight line of 1,000 instructions, named. `importer` uses `thousand` and the
   sum program twice each; its witness refers to both by name, its claim is accepted, the
   DAG reads both through their names, it decodes back to `importer`, and its digest equals the digest
@@ -214,11 +222,12 @@ The library depends on `Caliper` and on Concrete. From Concrete it uses:
   `uniformImpl.sum (lazyRO 1)`, the unit cost model, and for each initial table `T₀` the
   precondition and postcondition of `game_spec`, which read the RO table; it selects the expected
   time `gameTime .unit` and no buffer growth. `game_spec` gives `Spec.Holds`
-  (`Spec.Holds.of_probTriple`); `#check_claim` accepts the claim, the tree decodes back to the
-  game with its ports, and the same code with its ports swapped has another digest.
+  (`Spec.Holds.of_probTriple`); `#check_runtime` accepts the claim, and the same code with its
+  ports swapped has another digest.
 - `twoGames`: the named game twice around the tape subroutine renamed with `mapO`; the game is a
   reference, the subroutine (named at `TapeOp`) is written out in place, the claim is accepted
-  and decodes back, and the readback test fails on another program.
+  and decodes back, also under a local instance numbering the ports the other way, and the
+  readback test fails on another program.
 
 `CaliperConcrete/Axioms.lean` pins `#print axioms` for the encoding theorems,
 `ConcreteProgram.extract`, `ConcreteRuntime.program`, `Spec.Holds.probTriple` and the claim
