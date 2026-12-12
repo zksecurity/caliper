@@ -86,7 +86,8 @@ The library depends on `Caliper` and on Concrete. From Concrete it uses:
   length of `dsts` fixing the split. A tape draw is a call to the tape port and has no tag of its
   own. `TapeOp` has code `0`; `Sum` and `Empty` use Mathlib's instances (`inl a` at `2a`, `inr b`
   at `2b + 1`); an example port type gets a hand-written instance next to its claim (`ROIdx`:
-  `hash` `0`, `program` `1`). Code without calls has the same tree as under the first design.
+  `hash` `0`, `program` `1`). Under the first design numbers were little-endian, so a
+  program with a number of two or more bytes (`.mov 256 0`) or a call has a new tree.
 - `Stmt.ofTree? ι w` reads a tree back, and `Stmt.ofTree?_tree : Stmt.ofTree? ι w c.tree = some c`
   (ports through `Encodable.encodek`), so the encoding is injective (`Stmt.tree_injective`).
   `Stmt.ofDag? ι w` decodes the DAG that `#check_claim` returns bottom-up, once per distinct

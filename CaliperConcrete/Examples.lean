@@ -81,13 +81,30 @@ theorem sumClaim :
 #guard_msgs (substring := true) in
 #check_claim sumClaim : SumClaim
 
-/-- The claim's tree, read back by `#check_claim` and decoded, is `p`. -/
-def readsBack {ι : Type} [Encodable ι] [DecidableEq ι] (claimThm claim : Lean.Name)
-    (p : Stmt ι 64) : Lean.MetaM Unit := do
-  let (_, g) ← Concrete.Check.check claimThm (Lean.mkConst claim)
-  unless Stmt.ofDag? ι 64 g == some p do throwError "decodes to another program"
+private unsafe def evalDagTestImpl (f : Lean.Expr) : Lean.MetaM (Witness.Dag → Bool) := do
+  Lean.Meta.evalExpr _ (← Lean.mkArrow (Lean.mkConst ``Witness.Dag) (Lean.mkConst ``Bool)) f
 
-run_meta readsBack ``sumClaim ``SumClaim prog
+@[implemented_by evalDagTestImpl]
+private opaque evalDagTest (f : Lean.Expr) : Lean.MetaM (Witness.Dag → Bool)
+
+open Lean Elab Meta in
+/-- The claim's tree, read back by `#check_claim` and decoded, is `p`. The port type, width and
+`Encodable` instance are the claim's, read from its definition, not found at the call site. -/
+def readsBack (claimThm claim : Name) (p : Term) : TermElabM Unit := do
+  let (_, g) ← Concrete.Check.check claimThm (mkConst claim)
+  let some c := (← getConstInfo claim).value?.bind (·.find? fun e =>
+      e.isAppOf ``ConcreteProgram || e.isAppOf ``ConcreteRuntime)
+    | throwError "`{claim}` is not a `ConcreteProgram` or `ConcreteRuntime` claim"
+  let #[ι, w, inst] := c.getAppArgs.extract 0 3 | throwError "unexpected claim {c}"
+  let pE ← Term.elabTermEnsuringType p (mkApp2 (mkConst ``Stmt) ι w)
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let pE ← instantiateMVars pE
+  let f ← withLocalDeclD `g (mkConst ``Witness.Dag) fun gv => do
+    let dec := mkApp4 (mkConst ``Stmt.ofDag?) ι inst w gv
+    mkLambdaFVars #[gv] (← mkAppM ``BEq.beq #[dec, ← mkAppM ``Option.some #[pE]])
+  unless (← evalDagTest f) g do throwError "decodes to another program"
+
+run_elab readsBack ``sumClaim ``SumClaim (← `(prog))
 
 /-- A consumer of the claim gets a program with the committed tree and both bounds, and one
 `ProbTriple` for it. -/
@@ -143,7 +160,7 @@ run_meta do
     throwError "unexpected references: {cs}"
 
 -- Read back, with each named program read once.
-run_meta readsBack ``importerClaim ``AnyProgram importer
+run_elab readsBack ``importerClaim ``AnyProgram (← `(importer))
 
 -- References do not change the commitment: the digest is that of the tree written out in full.
 #guard importer.tree.digest? = some
@@ -263,7 +280,7 @@ theorem genClaim :
 #check_claim genClaim : AnyProgram
 
 -- The pieces add up to the program written in one piece, with the same commitment.
-run_meta readsBack ``genClaim ``AnyProgram (whole 0 4)
+run_elab readsBack ``genClaim ``AnyProgram (← `((whole 0 4)))
 #guard (whole 0 4).tree.digest? = some
   0xbf9031cfd89b7b2a527bbfb5af3196e28a4233b43900ecc2257b21dad00ffc9b
 
@@ -291,7 +308,7 @@ theorem namedSkipClaim :
 /-- info: accepted: `CaliperConcrete.Sum.namedSkipClaim` commits to 0x52191f64f9ed18a01cf17ed819d62f155766450f496df192fd06f20e5d6d6428 -/
 #guard_msgs (substring := true) in
 #check_claim namedSkipClaim : AnyProgram
-run_meta readsBack ``namedSkipClaim ``AnyProgram (.skip : Stmt Empty 64)
+run_elab readsBack ``namedSkipClaim ``AnyProgram (← `((.skip : Stmt Empty 64)))
 
 /-- Register `3`, named. -/
 def reg3 : Concrete.Tree := .leaf [BitVec.ofNat (nat_lit 8) (nat_lit 3)]
@@ -315,6 +332,13 @@ theorem namedMovsClaim :
 /-- info: accepted: `CaliperConcrete.Sum.namedMovsClaim` commits to 0xa937f769970e3ee27a1fd5b6b97a2e2615b80e89d793807d2e89cfb44fbf392a -/
 #guard_msgs (substring := true) in
 #check_claim namedMovsClaim : AnyProgram
-run_meta readsBack ``namedMovsClaim ``AnyProgram (.mov 3 1 ;; .mov 2 3 : Stmt Empty 64)
+run_elab readsBack ``namedMovsClaim ``AnyProgram (← `((.mov 3 1 ;; .mov 2 3 : Stmt Empty 64)))
+
+-- Numbers are big-endian without leading zero bytes: `256` is the leaf `[1, 0]`, `0` is empty.
+#guard match (.mov 256 0 : Stmt Empty 64).tree with
+  | .node [.leaf [4], .leaf [1, 0], .leaf []] => true
+  | _ => false
+#guard (.mov 256 0 : Stmt Empty 64).tree.digest? = some
+  0x2e8343a19991d370a14691a6f39950d052e8fcf52a4802d0869c76f1a2ec88dd
 
 end CaliperConcrete.Sum

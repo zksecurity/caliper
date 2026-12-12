@@ -69,14 +69,33 @@ theorem gameClaim :
 #check_claim gameClaim : GameClaim
 
 -- The tree read back decodes to the game, ports included.
-run_meta Sum.readsBack ``gameClaim ``GameClaim gameProg
+run_elab Sum.readsBack ``gameClaim ``GameClaim (← `(gameProg))
 
 -- Ports are encoded: the commitment is to this program's tree, and the same code with its ports
 -- swapped has another digest.
 #guard gameProg.tree.digest? = some
   0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7
-#guard (game.mapO (Sum.swap : G → ROIdx ⊕ TapeOp) : Stmt _ 64).tree.digest? ≠ some
-  0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7
+#guard (game.mapO (Sum.swap : G → ROIdx ⊕ TapeOp) : Stmt _ 64).tree.digest? = some
+  0x1915312321bedd12258e70d91b5a40962b5166ce4376f4d21ad7e58c26517b4e
+
+/-- The game with its hash replaced by a call to `program`. -/
+def gameProgram : Stmt G 64 :=
+  game.mapO (Sum.map id fun | .hash => .program | .program => .hash)
+
+-- Reading back uses the claim's port encoding: under a local instance that numbers the ports
+-- the other way, the tree still decodes to the game, and not to `gameProgram`.
+section
+local instance (priority := high) swapped : Encodable ROIdx where
+  encode | .hash => 1 | .program => 0
+  decode | 1 => some .hash | 0 => some .program | _ => none
+  encodek := fun | .hash => rfl | .program => rfl
+
+run_elab Sum.readsBack ``gameClaim ``GameClaim (← `(gameProg))
+
+/-- error: decodes to another program -/
+#guard_msgs in
+run_elab Sum.readsBack ``gameClaim ``GameClaim (← `(gameProgram))
+end
 
 /-- A consumer of the claim gets the game's tree and one `ProbTriple`, against the specified
 implementation, for every initial table. -/
@@ -125,13 +144,13 @@ theorem twoGamesClaim :
 #check_claim twoGamesClaim : AnyGame
 
 -- Read back, the named game decoded once; the digest is that of the tree written out in full.
-run_meta Sum.readsBack ``twoGamesClaim ``AnyGame twoGames
+run_elab Sum.readsBack ``twoGamesClaim ``AnyGame (← `(twoGames))
 #guard twoGames.tree.digest? = some
   0xfecc7adb3fc13b388ef702a7e91982bddc3536154826452aa30077a2580be690
 
 -- The readback test fails on another program.
 /-- error: decodes to another program -/
 #guard_msgs in
-run_meta Sum.readsBack ``twoGamesClaim ``AnyGame (gameProg ;; gameProg)
+run_elab Sum.readsBack ``twoGamesClaim ``AnyGame (← `((gameProg ;; gameProg)))
 
 end CaliperConcrete.Oracle
