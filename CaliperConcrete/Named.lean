@@ -5,13 +5,14 @@ import CaliperConcrete.Program
 
 `concrete_program p`, for a definition `p : Stmt ι w` with `[Encodable ι]`, writes `p`'s tree
 out once as the named witness `p.witness` (registered with Concrete), and proves
-`p.witness_eq : p.tree = p.witness` and `p.witness.concrete : ConcreteTree p.witness D`. A claim
+`p.witness_eq : p.tree = p.witness` and `p.witness.digest : p.witness.digest? = some D`. A claim
 about `p` then uses `p.witness` as its witness.
 
 A program that mentions an earlier named program `q` (as the constant `q`) refers to
-`q.witness` instead of writing `q` out again: neither the encoder, nor the kernel, nor
-`#check_claim` reads, hashes or evaluates `q` again, so the cost of naming `p` is in `p`'s own
-code. The kernel checks `(G x).tree = F x.tree` for an opaque `x : Stmt ι w`, where `p` is
+`q.witness` instead of writing `q` out again: neither the encoder nor the kernel reads, hashes
+or evaluates `q` again, so the cost of naming `p` is in `p`'s own code. `#check_claim` does read
+`q.witness`: it returns one self-contained DAG and recomputes every digest in it, so checking
+each claim along a chain of named programs costs quadratic time in total. The kernel checks `(G x).tree = F x.tree` for an opaque `x : Stmt ι w`, where `p` is
 `G q` and `F` is the written-out tree of `p` with a hole for `q`, then substitutes
 `q.witness_eq`. If `G` inspects its argument, that check fails, and `q` must be inlined (not
 named) in `p`.
@@ -36,7 +37,7 @@ as itself. Whatever the encoder produces, the kernel checks it against `Stmt.tre
 The evaluator is `unsafe` (`evalExpr` at the erased type, behind `implemented_by`) and so is
 the address function `Concrete.Witness.addr`. They are metaprogram code: no proof uses them,
 and everything they produce is checked by the kernel (`p.witness_eq`) or by Concrete
-(`p.witness.concrete`).
+(`p.witness.digest`).
 -/
 
 namespace Caliper
@@ -58,7 +59,7 @@ private def share (e : Expr) : StateM EncState Expr := do
 
 private def numE (n : ℕ) : StateM EncState Expr :=
   share <| mkApp (mkConst ``Concrete.Tree.leaf)
-    (Witness.listExpr Witness.byteTy ((natBytes n).map Witness.byteExpr))
+    (Witness.listExpr Witness.byteTy ((beBytes (byteLen n) n).map Witness.byteExpr))
 
 private def nodeE (xs : List Expr) : StateM EncState Expr :=
   share <| mkApp (mkConst ``Concrete.Tree.node) (Witness.listExpr Witness.treeTy xs)
@@ -186,36 +187,7 @@ def defineProgram (n : Name) (value : Expr) : MetaM ℕ := do
 elab "concrete_program " id:ident : command => Command.liftTermElabM do
   let p ← realizeGlobalConstNoOverloadWithInfo id
   let d ← nameProgram p
-  logInfo m!"`{p}` is written out as `{p ++ `witness}`, digest {d}"
-
-/-- What `Stmt.ofDagNamedEntry` has read and decoded so far, by name. -/
-structure DecodeState (ι : Type) (w : ℕ) where
-  dags : NameMap Witness.Dag := {}
-  entries : NameMap (DagEntry ι w) := {}
-
-/-- Decode a DAG's root entry, reading and decoding each named witness it refers to once
-(memoized across calls). A named witness is read from its definition (`Witness.readNamed`), and
-may be a number (a tag, a register) as well as a program. -/
-partial def Stmt.ofDagNamedEntry (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag) :
-    StateT (DecodeState ι w) MetaM (DagEntry ι w) := do
-  let env ← getEnv
-  for x in g.nodes do
-    if let .ref n := x then
-      unless (← get).entries.contains n do
-        let (h, dags) ← match (Witness.readNamed env n).run (← get).dags with
-          | .ok r => pure r
-          | .error msg => throwError msg
-        modify ({ · with dags })
-        let e ← Stmt.ofDagNamedEntry ι w h
-        modify fun s => { s with entries := s.entries.insert n e }
-  let m := (← get).entries
-  return Stmt.ofDagEntry ι w g fun n => (m.find? n).getD (none, none)
-
-/-- Decode a claim's DAG as a program, decoding each named witness once (`Stmt.ofDagNamedEntry`).
-As `Stmt.ofDag?`, it keeps the sharing. -/
-def Stmt.ofDagNamed? (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag) :
-    StateT (DecodeState ι w) MetaM (Option (Stmt ι w)) :=
-  Prod.snd <$> Stmt.ofDagNamedEntry ι w g
+  logInfo m!"`{p}` is written out as `{p ++ `witness}`, digest {Witness.hexDigest d}"
 
 end Named
 

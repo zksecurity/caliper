@@ -7,7 +7,7 @@ import Concrete.Check
 `Stmt.tree` writes a program `c : Stmt ι w` as a Concrete `Tree`: a node per statement, whose
 first child is a leaf holding the constructor's tag and whose other children are its operands,
 in order. Numbers (registers, buffers, immediates, word values, operator indices) are leaves
-holding their shortest little-endian bytes (`Tree.ofNat`). Sub-statements are children.
+holding their shortest big-endian bytes (`num`). Sub-statements are children.
 
 **Ports.** A port `o : ι` is written as the number `Encodable.encode o`, so the encoding needs
 `[Encodable ι]` (`Sum` and `Empty` have Mathlib's instances; `TapeOp` gets one below, an example
@@ -19,16 +19,17 @@ the word width nor the port type is in the tree; the claim's type fixes both.
 `Stmt.ofTree?` reads a tree back, and `Stmt.ofTree?_tree` says it is a left inverse of
 `Stmt.tree` (ports through `Encodable.encodek`), so the encoding is injective
 (`Stmt.tree_injective`). It is not a validator: it also accepts trees that are not encodings (a
-zero written with a byte, an immediate of `w` bits or more, an announced split larger than the
+zero written with a byte, a leading zero byte, an immediate of `w` bits or more, an announced split larger than the
 number of register leaves), so a tree from elsewhere should be checked by re-encoding. `Stmt.ofDag?`
 decodes the DAG `#check_claim` returns, once per distinct node, keeping the sharing, with the
 same per-node decoder.
 
-A claim is `ConcreteProgram R D`: some program with property `R` has a tree with digest `D`.
-`ConcreteRuntime Sp D` is the claim with `R := Sp.Holds` for a verifier-owned `Caliper.Spec`.
-Both are Concrete `ClaimTree`s, so `#check_claim` checks them and reads the tree back. That
-readback rests on Concrete's reader, as stated in `Concrete/Check.lean`; this file proves the
-step from the tree to the program (`ConcreteProgram.extract`).
+A claim is `ConcreteProgram R D`: some program with property `R` has a concrete tree with
+digest `D`. `ConcreteRuntime Sp D` is the claim with `R := Sp.Holds` for a verifier-owned
+`Caliper.Spec`. Both have Concrete's claim shape, `∃ t, Q t ∧ ConcreteTree t D`, so
+`#check_claim` checks them and reads the tree back. That readback rests on Concrete's reader,
+as stated in Concrete's `Concrete/Check.lean`; this file proves the step from the tree to the
+program (`ConcreteProgram.extract`).
 -/
 
 namespace Caliper
@@ -74,16 +75,38 @@ instance : Encodable TapeOp where
 
 /-! ## The encoding -/
 
-/-- A number as a leaf. -/
-abbrev num (n : ℕ) : Tree := Tree.ofNat n
+/-- The number of bytes of `n`, with `f` steps at most: none for zero. -/
+def byteLenAux : ℕ → ℕ → ℕ
+  | 0, _ => 0
+  | f + 1, n => if n = 0 then 0 else byteLenAux f (n / 256) + 1
+
+/-- The number of bytes of `n`: none for zero. -/
+def byteLen (n : ℕ) : ℕ := byteLenAux n n
+
+theorem lt_pow_byteLenAux {f n : ℕ} (h : n ≤ f) : n < 256 ^ byteLenAux f n := by
+  induction f generalizing n with
+  | zero => obtain rfl : n = 0 := by omega
+            decide
+  | succ f ih =>
+    unfold byteLenAux
+    split
+    · subst n; decide
+    · have := ih (n := n / 256) (by omega)
+      rw [Nat.pow_succ]
+      omega
+
+theorem lt_pow_byteLen (n : ℕ) : n < 256 ^ byteLen n := lt_pow_byteLenAux (Nat.le_refl n)
+
+/-- A number as a leaf: its bytes, big-endian, without leading zero bytes. -/
+def num (n : ℕ) : Tree := .leaf (beBytes (byteLen n) n)
 
 /-- The number a leaf holds. Every leaf holds one; `num_val` inverts `num`. -/
 def val? : Tree → Option ℕ
-  | .leaf bs => some (leValue bs)
+  | .leaf bs => some (beValue bs)
   | .node _ => none
 
 @[simp] theorem num_val (n : ℕ) : val? (num n) = some n := by
-  simp [val?, leValue_natBytes]
+  simp [num, val?, beValue_beBytes (lt_pow_byteLen n)]
 
 /-- A program as a tree: `node (tag :: operands)`, sub-statements in place, a port as its
 `Encodable` code. -/
@@ -167,32 +190,23 @@ theorem Stmt.tree_injective [Encodable ι] : Function.Injective (Stmt.tree (ι :
 decodes to (if any). -/
 abbrev DagEntry (ι : Type) (w : ℕ) := Option ℕ × Option (Stmt ι w)
 
-/-- Decode a DAG bottom-up, once per distinct node, and return the root's entry. Equal
+/-- Decode a DAG bottom-up, once per distinct node, and return the root's statement. Equal
 sub-trees decode to one shared statement, so the cost is linear in the DAG, not in the expanded
-tree. A reference to a named witness takes the entry `refs` gives for its name: the entry of
-that witness's root, a number or a statement. -/
-def Stmt.ofDagEntry (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag)
-    (refs : Lean.Name → DagEntry ι w := fun _ => (none, none)) : DagEntry ι w := Id.run do
+tree. It agrees with `Stmt.ofTree?` on the expanded tree, the proved decoder
+(`Stmt.ofTree?_tree`), node by node through `decodeNode`; the traversal itself is not proved. -/
+def Stmt.ofDag? (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag) : Option (Stmt ι w) := Id.run do
   let mut es : Array (DagEntry ι w) := #[]
   for n in g.nodes do
     es := es.push <| match n with
-      | .leaf bs => (some (leValue bs), none)
+      | .leaf bs => (some (beValue bs), none)
       | .node cs => (none, decodeNode ι w (cs.toList.map (es.getD · (none, none))))
-      | .ref n => refs n
-  return es.back?.getD (none, none)
-
-/-- Decode the DAG `#check_claim` returns as a program (`Stmt.ofDagEntry`), keeping its sharing.
-It agrees with `Stmt.ofTree?` on the expanded tree, the proved decoder (`Stmt.ofTree?_tree`),
-node by node through `decodeNode`; the traversal itself is not proved. -/
-def Stmt.ofDag? (ι : Type) [Encodable ι] (w : ℕ) (g : Witness.Dag)
-    (refs : Lean.Name → DagEntry ι w := fun _ => (none, none)) : Option (Stmt ι w) :=
-  (Stmt.ofDagEntry ι w g refs).2
+  return (es.getD g.root (none, none)).2
 
 /-! ## Claims -/
 
-/-- Some program with property `R` has a tree with digest `D`. -/
+/-- Some program with property `R` has a concrete tree with digest `D`. -/
 def ConcreteProgram [Encodable ι] (R : Stmt ι w → Prop) (D : ℕ) : Prop :=
-  ClaimTree (fun t => ∃ c : Stmt ι w, c.tree = t ∧ R c) D
+  ∃ t, (∃ c : Stmt ι w, c.tree = t ∧ R c) ∧ ConcreteTree t D
 
 /-- The tree read back from a proof of `ConcreteProgram R D` decodes to a program with
 property `R`: the tree is some program's, and decoding inverts the encoding. -/

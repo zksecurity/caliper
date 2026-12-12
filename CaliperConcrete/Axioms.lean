@@ -5,7 +5,7 @@ import CaliperConcrete.Oracle
 
 `#print axioms` for the encoding theorems and the claim theorems, pinned with `#guard_msgs`,
 and `#audit_concrete_axioms`, which scans every theorem and definition declared in a
-`CaliperConcrete.*` module (the generated `witness_eq` and `witness.concrete` theorems included)
+`CaliperConcrete.*` module (the generated `witness_eq` and `witness.digest` theorems included)
 and fails the build if one depends on an axiom outside `propext`, `Classical.choice` and
 `Quot.sound`, or if such a module declares an `axiom`. The metaprogram's evaluators
 (`evalProg`, `evalCode`, behind `implemented_by`) are opaque definitions without axioms; they are
