@@ -215,9 +215,10 @@ theorem ConcreteProgram.extract [Encodable ι] {R : Stmt ι w → Prop} {t : Tre
   obtain ⟨c, rfl, hc⟩ := h
   exact ⟨c, Stmt.ofTree?_tree c, hc⟩
 
-/-- **A concrete runtime claim.** Some program meeting the verifier's specification `Sp` (its
-interface, implementation, cost model, inputs, pre- and postcondition, and each selected time
-and memory bound, `Spec.Holds`) has a tree with digest `D`.
+/-- **A concrete runtime claim.** `Runtime Sp`, with the program's tree: some program meeting
+the verifier's specification `Sp` (its interface, implementation, cost model, inputs, pre- and
+postcondition, and each selected time and memory bound, `Spec.Holds`) has a tree with digest
+`D`.
 
 What it guarantees: when `#check_claim` accepts a theorem `ConcreteRuntime Sp D` (or a constant
 the verifier defined as `ConcreteRuntime Sp`), the program was written out in the build, its
@@ -242,5 +243,11 @@ theorem ConcreteRuntime.program [Encodable ι] {Sp : Spec ι w} {D : ℕ}
     (h : ConcreteRuntime Sp D) : ∃ c : Stmt ι w, ConcreteTree c.tree D ∧ Sp.Holds c := by
   obtain ⟨t, ⟨c, rfl, hc⟩, hd⟩ := h
   exact ⟨c, hd, hc⟩
+
+/-- A concrete runtime claim is a runtime claim. -/
+theorem ConcreteRuntime.runtime [Encodable ι] {Sp : Spec ι w} {D : ℕ}
+    (h : ConcreteRuntime Sp D) : Runtime Sp :=
+  let ⟨c, _, hc⟩ := h.program
+  ⟨c, hc⟩
 
 end Caliper
