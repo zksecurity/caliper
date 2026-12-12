@@ -34,7 +34,7 @@ Adversaries are Caliper code too: an extractor is a Caliper program that answers
 
 A verifier states what a program must do and cost as a `Spec` (`Caliper/Spec.lean`): an oracle implementation, a cost model, inputs, a pre- and postcondition, and a selected expected-time bound, memory bound, or both, proved separately and recombined into one `ProbTriple`.
 `Spec` needs nothing beyond Caliper.
-The opt-in `CaliperConcrete` library (`lake build CaliperConcrete`) adds `ConcreteRuntime Sp D`: a program meeting `Sp` has a Concrete tree with digest `D`; a claim accepted by `#check_claim` shows it was written out in the build, and reads it back. See [docs/concrete-programs.md](docs/concrete-programs.md).
+The opt-in `CaliperConcrete` library (`lake build CaliperConcrete`) adds `ConcreteRuntime Sp c D`: the program `c` meets `Sp` and its Concrete tree has digest `D`, which shows it was computed in the build; `#check_runtime` checks such a claim. See [docs/concrete-programs.md](docs/concrete-programs.md).
 
 
 ## Correspondence to RISC-V

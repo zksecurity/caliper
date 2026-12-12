@@ -58,18 +58,15 @@ theorem gameHolds : gameRuntime.Holds gameProg :=
 concrete_program gameProg
 
 /-- The claim, as a predicate on the digest. -/
-def GameClaim : ℕ → Prop := ConcreteRuntime gameRuntime
+def GameClaim : ℕ → Prop := ConcreteRuntime gameRuntime gameProg
 
 theorem gameClaim :
     GameClaim 0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7 :=
-  ⟨gameProg.witness, ⟨gameProg, gameProg.witness_eq, gameHolds⟩, by concrete_tree⟩
+  ⟨gameHolds, by rw [gameProg.witness_eq]; concrete_tree⟩
 
-/-- info: accepted: `CaliperConcrete.Oracle.gameClaim` commits to 0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7 -/
-#guard_msgs (substring := true) in
-#check_claim gameClaim : GameClaim
-
--- The tree read back decodes to the game, ports included.
-run_elab Sum.readsBack ``gameClaim ``GameClaim (← `(gameProg))
+/-- info: accepted: `CaliperConcrete.Oracle.gameClaim`: `gameProg` meets the specification, digest 0x9c1860fa3101c1ef70f600d51cc1b9ef3ed42fbb81fe468ffaa7bd33ec6242b7 -/
+#guard_msgs in
+#check_runtime gameClaim : GameClaim
 
 -- Ports are encoded: the commitment is to this program's tree, and the same code with its ports
 -- swapped has another digest.
@@ -78,32 +75,12 @@ run_elab Sum.readsBack ``gameClaim ``GameClaim (← `(gameProg))
 #guard (game.mapO (Sum.swap : G → ROIdx ⊕ TapeOp) : Stmt _ 64).tree.digest? = some
   0x1915312321bedd12258e70d91b5a40962b5166ce4376f4d21ad7e58c26517b4e
 
-/-- The game with its hash replaced by a call to `program`. -/
-def gameProgram : Stmt G 64 :=
-  game.mapO (Sum.map id fun | .hash => .program | .program => .hash)
-
--- Reading back uses the claim's port encoding: under a local instance that numbers the ports
--- the other way, the tree still decodes to the game, and not to `gameProgram`.
-section
-local instance (priority := high) swapped : Encodable ROIdx where
-  encode | .hash => 1 | .program => 0
-  decode | 1 => some .hash | 0 => some .program | _ => none
-  encodek := fun | .hash => rfl | .program => rfl
-
-run_elab Sum.readsBack ``gameClaim ``GameClaim (← `(gameProg))
-
-/-- error: decodes to another program -/
-#guard_msgs in
-run_elab Sum.readsBack ``gameClaim ``GameClaim (← `(gameProgram))
-end
-
-/-- A consumer of the claim gets the game's tree and one `ProbTriple`, against the specified
+/-- A consumer of the claim gets the game's digest and one `ProbTriple`, against the specified
 implementation, for every initial table. -/
-example {D : ℕ} (h : GameClaim D) : ∃ c : Stmt G 64, ConcreteTree c.tree D ∧ ∀ T₀,
-    ProbTriple gameSpec (uniformImpl.sum (lazyRO 1)) .unit (gameRuntime.Pre T₀) c
-      (gameRuntime.Post T₀) (gameTime .unit : ℝ≥0∞) 0 0 := by
-  obtain ⟨c, hd, hc⟩ := h.program
-  exact ⟨c, hd, hc.probTriple (T := fun _ => (gameTime .unit : ℝ≥0∞)) (B := fun _ => (0, 0))
+example {D : ℕ} (h : GameClaim D) : ConcreteTree gameProg.tree D ∧ ∀ T₀,
+    ProbTriple gameSpec (uniformImpl.sum (lazyRO 1)) .unit (gameRuntime.Pre T₀) gameProg
+      (gameRuntime.Post T₀) (gameTime .unit : ℝ≥0∞) 0 0 :=
+  ⟨h.2, h.runtime.probTriple (T := fun _ => (gameTime .unit : ℝ≥0∞)) (B := fun _ => (0, 0))
     rfl rfl⟩
 
 /-! ## Named oracle programs
@@ -152,5 +129,24 @@ run_elab Sum.readsBack ``twoGamesClaim ``AnyGame (← `(twoGames))
 /-- error: decodes to another program -/
 #guard_msgs in
 run_elab Sum.readsBack ``twoGamesClaim ``AnyGame (← `((gameProg ;; gameProg)))
+
+/-- The two games with each hash replaced by a call to `program`. -/
+def twoGamesProgram : Stmt G 64 :=
+  twoGames.mapO (Sum.map id fun | .hash => .program | .program => .hash)
+
+-- Reading back uses the claim's port encoding: under a local instance that numbers the ports
+-- the other way, the tree still decodes to `twoGames`, and not to `twoGamesProgram`.
+section
+local instance (priority := high) swapped : Encodable ROIdx where
+  encode | .hash => 1 | .program => 0
+  decode | 1 => some .hash | 0 => some .program | _ => none
+  encodek := fun | .hash => rfl | .program => rfl
+
+run_elab Sum.readsBack ``twoGamesClaim ``AnyGame (← `(twoGames))
+
+/-- error: decodes to another program -/
+#guard_msgs in
+run_elab Sum.readsBack ``twoGamesClaim ``AnyGame (← `(twoGamesProgram))
+end
 
 end CaliperConcrete.Oracle

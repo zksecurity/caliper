@@ -7,15 +7,16 @@ import CaliperConcrete.Axioms
 /-!
 # CaliperConcrete: concrete runtime claims (opt-in)
 
-Caliper programs as Concrete trees, and claims that a program meeting a verifier-owned
-`Caliper.Spec` has a tree with a given digest; a claim accepted by `#check_claim` shows the
-program was written out in the build (`docs/concrete-programs.md`). A separate library:
+Caliper programs as Concrete trees, and claims that a program meets a verifier-owned
+`Caliper.Spec` and has a tree with a given digest, which shows it was computed in the build
+(`#check_runtime`, `docs/concrete-programs.md`). A separate library:
 it depends on `Caliper` and on Concrete (a Lake dependency), and nothing in `Caliper`,
 `CaliperExamples` or `CaliperTest` imports it, so `lake build Caliper` builds no Concrete
 module. It is not a default target; build it with `lake build CaliperConcrete`.
 
 * `CaliperConcrete/Program.lean`: the tree encoding of `Stmt ι w` (ports through `Encodable`),
-  its decoders, `ConcreteProgram`, `ConcreteProgram.extract` and `ConcreteRuntime`.
+  its decoders, `ConcreteProgram`, `ConcreteProgram.extract`, `ConcreteRuntime` and
+  `#check_runtime`.
 * `CaliperConcrete/Named.lean`: `concrete_program` and `defineProgram`, named programs and
   imports.
 * `CaliperConcrete/Examples.lean`: the buffer sum with separate time and memory theorems under

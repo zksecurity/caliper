@@ -11,8 +11,8 @@ the same constant `prog`. The verifier's specification `sumSpec` fixes the inter
 implementation (`Impl.empty`), the cost model, inputs, precondition and postcondition once and
 selects both bounds; the deterministic theorems enter it through `ProbTimeTriple.of_timeTriple`
 and `ProbSpaceTriple.of_spaceTriple`. `concrete_program prog` writes `prog`'s tree out once as
-`prog.witness`; the claim `ConcreteRuntime sumSpec D` commits to it, so `#check_claim` returns a
-DAG that decodes to `prog`, and the two bounds recombine into one `ProbTriple`
+`prog.witness`; the claim `ConcreteRuntime sumSpec prog D` is proved by hashing it and checked
+by `#check_runtime`, and the two bounds recombine into one `ProbTriple`
 (`Spec.Holds.probTriple`).
 
 Then the costs of naming: imports of named programs, sharing, a generator that builds a program
@@ -70,16 +70,34 @@ theorem holds : sumSpec.Holds prog :=
 concrete_program prog
 
 /-- The claim, as a predicate on the digest. -/
-def SumClaim : ℕ → Prop := ConcreteRuntime sumSpec
+def SumClaim : ℕ → Prop := ConcreteRuntime sumSpec prog
 
-/-- The witness is `prog`'s tree, written out as `prog.witness`. -/
+/-- The digest is that of `prog`'s tree, written out as `prog.witness`. -/
 theorem sumClaim :
     SumClaim 0xdcdcc4e91e1b1f6b5b2a2001119ed0be90741072a9b80f7d1e7c234dc2edc1ee :=
-  ⟨prog.witness, ⟨prog, prog.witness_eq, holds⟩, by concrete_tree⟩
+  ⟨holds, by rw [prog.witness_eq]; concrete_tree⟩
 
-/-- info: accepted: `CaliperConcrete.Sum.sumClaim` commits to 0xdcdcc4e91e1b1f6b5b2a2001119ed0be90741072a9b80f7d1e7c234dc2edc1ee -/
-#guard_msgs (substring := true) in
-#check_claim sumClaim : SumClaim
+/-- info: accepted: `CaliperConcrete.Sum.sumClaim`: `prog` meets the specification, digest 0xdcdcc4e91e1b1f6b5b2a2001119ed0be90741072a9b80f7d1e7c234dc2edc1ee -/
+#guard_msgs in
+#check_runtime sumClaim : SumClaim
+
+/-- The same theorem against another claim is refused. -/
+def OtherClaim : ℕ → Prop := ConcreteRuntime sumSpec (prog ;; .skip)
+
+/-- error: `CaliperConcrete.Sum.sumClaim` does not prove the expected claim:
+  SumClaim 99898892069691920786024289800842621194352333727073761195862806194533067244014 -/
+#guard_msgs in
+#check_runtime sumClaim : OtherClaim
+
+/-- A digest that is not a numeral is refused. -/
+theorem sumClaimSymbolic :
+    SumClaim (0xdcdcc4e91e1b1f6b5b2a2001119ed0be90741072a9b80f7d1e7c234dc2edc1ee + 0) :=
+  sumClaim
+
+/-- error: the digest in `CaliperConcrete.Sum.sumClaimSymbolic` is not a numeral:
+  99898892069691920786024289800842621194352333727073761195862806194533067244014 + 0 -/
+#guard_msgs in
+#check_runtime sumClaimSymbolic : SumClaim
 
 private unsafe def evalDagTestImpl (f : Lean.Expr) : Lean.MetaM (Witness.Dag → Bool) := do
   Lean.Meta.evalExpr _ (← Lean.mkArrow (Lean.mkConst ``Witness.Dag) (Lean.mkConst ``Bool)) f
@@ -92,9 +110,8 @@ open Lean Elab Meta in
 `Encodable` instance are the claim's, read from its definition, not found at the call site. -/
 def readsBack (claimThm claim : Name) (p : Term) : TermElabM Unit := do
   let (_, g) ← Concrete.Check.check claimThm (mkConst claim)
-  let some c := (← getConstInfo claim).value?.bind (·.find? fun e =>
-      e.isAppOf ``ConcreteProgram || e.isAppOf ``ConcreteRuntime)
-    | throwError "`{claim}` is not a `ConcreteProgram` or `ConcreteRuntime` claim"
+  let some c := (← getConstInfo claim).value?.bind (·.find? (·.isAppOf ``ConcreteProgram))
+    | throwError "`{claim}` is not a `ConcreteProgram` claim"
   let #[ι, w, inst] := c.getAppArgs.extract 0 3 | throwError "unexpected claim {c}"
   let pE ← Term.elabTermEnsuringType p (mkApp2 (mkConst ``Stmt) ι w)
   Term.synthesizeSyntheticMVarsNoPostponing
@@ -104,15 +121,11 @@ def readsBack (claimThm claim : Name) (p : Term) : TermElabM Unit := do
     mkLambdaFVars #[gv] (← mkAppM ``BEq.beq #[dec, ← mkAppM ``Option.some #[pE]])
   unless (← evalDagTest f) g do throwError "decodes to another program"
 
-run_elab readsBack ``sumClaim ``SumClaim (← `(prog))
-
-/-- A consumer of the claim gets a program with the committed tree and both bounds, and one
-`ProbTriple` for it. -/
-example {D : ℕ} (h : SumClaim D) : ∃ c : Stmt Empty 64, ConcreteTree c.tree D ∧ ∀ i,
-    ProbTriple sumSpec.S sumSpec.I sumSpec.C (sumSpec.Pre i) c (sumSpec.Post i)
-      ((6 * i.1.size + 5 : ℕ) : ℝ≥0∞) 0 0 := by
-  obtain ⟨c, hd, hc⟩ := h.program
-  exact ⟨c, hd, hc.probTriple (T := fun i : sumSpec.Input => ((6 * i.1.size + 5 : ℕ) : ℝ≥0∞))
+/-- A consumer of the claim gets `prog`'s digest and both bounds, as one `ProbTriple`. -/
+example {D : ℕ} (h : SumClaim D) : ConcreteTree prog.tree D ∧ ∀ i,
+    ProbTriple sumSpec.S sumSpec.I sumSpec.C (sumSpec.Pre i) prog (sumSpec.Post i)
+      ((6 * i.1.size + 5 : ℕ) : ℝ≥0∞) 0 0 :=
+  ⟨h.2, h.runtime.probTriple (T := fun i : sumSpec.Input => ((6 * i.1.size + 5 : ℕ) : ℝ≥0∞))
     (B := fun _ => (0, 0)) rfl rfl⟩
 
 /-! ## Imports, size and sharing -/
