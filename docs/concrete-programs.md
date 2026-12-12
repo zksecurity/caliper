@@ -99,6 +99,8 @@ The library depends on `Caliper` and on Concrete. From Concrete it uses:
 - **`ConcreteRuntime Sp D := ConcreteProgram Sp.Holds D`**: some program meeting the
   verifier-owned `Sp` has a tree with digest `D`. `ConcreteRuntime.program` gives the consumer
   `∃ c, ConcreteTree c.tree D ∧ Sp.Holds c`, and `Spec.Holds.probTriple` one `ProbTriple`.
+  It is `Runtime Sp := ∃ c, Sp.Holds c` (in `Caliper.Spec`) with the program written out:
+  `ConcreteRuntime.runtime` forgets the tree.
 - **Named programs** (`CaliperConcrete/Named.lean`). `concrete_program p` names a program
   `p : Stmt ι w`: it defines `p.witness`, the tree of `p` written out, proves
   `p.witness_eq : p.tree = p.witness`, and registers `p.witness`. A claim about `p` uses

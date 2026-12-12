@@ -233,4 +233,9 @@ theorem Holds.of_probTriple {T : Sp.Input → ℝ≥0∞} {B : Sp.Input → ℤ 
 
 end Spec
 
+/-- **A runtime claim.** Some program meets `Sp`. The program may be the output of any
+computation, however expensive; `ConcreteRuntime` (in `CaliperConcrete`) adds that it was
+written out. -/
+def Runtime (Sp : Spec ι w) : Prop := ∃ c : Stmt ι w, Sp.Holds c
+
 end Caliper
