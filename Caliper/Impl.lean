@@ -5,8 +5,8 @@ import Mathlib.Probability.ProbabilityMassFunction.Constructions
 # Oracle implementations and transcript weights
 
 The distributional layer of Caliper (design of record `docs/design/oracles.md` §3).
-`Exec` never mentions an oracle: it ranges over every answer. What an oracle *does* is an
-implementation, and its only contact with programs is the weight it gives a transcript.
+`Exec` never mentions an implementation: it ranges over every answer. What an oracle *does* is
+an implementation, and its only contact with programs is the weight it gives a transcript.
 
 * **Implementations are Lean functions (R1, G10).** `Impl ι σ w` maps an oracle, the argument
   words and a hidden state `σ` to a distribution over an answer and the next hidden state.

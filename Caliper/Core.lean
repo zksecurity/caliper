@@ -130,7 +130,7 @@ x86/ARM, where the shift amount is masked, must emit an explicit mask. -/
 
 /-- An oracle interface: for each oracle, the number of argument words (`dom`) and of
 answer words (`cod`). Arity is part of the interface so that one call moves a number of
-words fixed by the interface, never by the program or the oracle. -/
+words fixed by the interface, never by the program or the implementation. -/
 structure OSpec (ι : Type) where
   /-- Argument arity, in words. -/
   dom : ι → ℕ

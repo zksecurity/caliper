@@ -17,7 +17,7 @@ forking lemma is about `seededFork main qb js i cf` of an adversary `main : Orac
 This module states the bridge precisely, for any interface whose oracles take no argument words
 and answer one word (`OneWordOracles`; the adversary interface `advSpec 0` of the example is one):
 
-* VCVio's seeds and per-index budgets are per input point, so a fork "at the last query of a
+* VCVio's seeds and per-index budgets are per input point, so a fork "at the last query of an
   oracle" is a fork at one VCVio index only when the oracle takes no argument words. This is the
   relay pattern of VCVio's own Fiat–Shamir fork (`Unit →ₒ Chal`); a Caliper adversary meets it
   by routing its forked oracle through a zero-argument oracle;

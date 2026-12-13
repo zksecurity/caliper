@@ -3,7 +3,7 @@
 [Documentation](00-overview.md)
 
 The intended contract is concrete: every `Stmt` instruction other than the oracle call `query` is implementable in a constant number of machine instructions on a 64-bit CPU.
-The goal is that an `Exec` derivation of cost `t` in the unit model corresponds to a real execution of at most `c · t` cycles,
+The goal is that an `Exec` derivation of cost `t` in the unit model corresponds to a real execution of at most `c · t` machine instructions,
 with `c` the maximum overhead across the instruction set.
 This is an implementation argument: this repository contains no backend, and nothing measures `c` against hardware.
 Oracle calls are outside the table and treated in [Oracle Calls](#oracle-calls) below.

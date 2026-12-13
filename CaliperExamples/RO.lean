@@ -44,7 +44,7 @@ variable {w : ℕ}
 
 /-! ## The interface -/
 
-/-- The two oracles of the programmable random oracle. -/
+/-- The two oracles of the programmable random-oracle interface. -/
 inductive ROIdx where
   /-- Evaluate the oracle at a `k`-word input; answers one word. -/
   | hash

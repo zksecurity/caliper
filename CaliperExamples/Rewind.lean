@@ -986,8 +986,8 @@ runs), peak `2·TA + max MA 0 + max DA 0`.
 
 It assumes nothing on `TA`, and is informative only for `TA < 2 ^ w`. The log length is the
 word `BitVec.ofNat w TA`, so for `TA ≥ 2 ^ w` the logs have length `TA % 2 ^ w`, the
-extractor faults once an oracle makes more calls than that (even for an adversary meeting its
-contract), and the bound covers only the runs that still terminate. `forkE_spec` and
+extractor faults once the adversary makes more calls than that to either oracle (even for an
+adversary meeting its contract), and the bound covers only the runs that still terminate. `forkE_spec` and
 `forkE_dist` assume `TA + 1 < 2 ^ w`, where every run of a contract-meeting adversary
 terminates. -/
 theorem forkE_bound (C : CostModel) {nR nB TA k : ℕ} {A : Stmt AdvIdx w} {P : State w → Prop} {DA MA : ℤ}

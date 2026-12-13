@@ -493,7 +493,7 @@ Plan for `uniform_adequacy`, from D's §11 (1–2 days):
 
 ## 9. Instance catalogue (R3)
 
-| Oracle | Oracles (dom → cod) | Hidden state σ | Implementation | Notes |
+| Interface | Oracles (dom → cod) | Hidden state σ | Implementation | Notes |
 |---|---|---|---|---|
 | **Uniform tape** | `rand : 0 → 1` | `Unit` | `uniformImpl` | `trace_uniform` proved. `uniformCursor` (σ = ℕ) is the exact adequacy target |
 | Fixed tape | same | `ℕ` (old `tapePos`) | `tapeD tape : DImpl` | executable; `retryZero` replay by `decide` |
@@ -509,7 +509,7 @@ Plan for `uniform_adequacy`, from D's §11 (1–2 days):
 | **Rewindable adversary** | `start : n → 0`, `next : a → b`, `save : 0 → 1`, `restore : 1 → 0` | `AdvState Γ` = current config + snapshot list (+ steps counter) | `advImpl (A : AdvModel Γ w)` with `step : Γ → List Word → PMF (Γ × List Word)` | coins live in Γ (drawn at `start`, or lazily by logical step index with a coin table in Γ), so `restore` replays the same coins |
 
 **Adversaries and the RO: the relay pattern (G12).** The adversary model is RO-oblivious. Its `next` output is tagged as either an RO query `x` or a protocol message, and the extractor (a Caliper program) answers RO queries itself:
-- by calling `hash`/`program` on its own RO oracle;
+- by calling `hash`/`program` on its own RO interface;
 - or, after a rewind, by replaying logged answers from buffers it pays for and sampling fresh ones from the tape.
 
 The game world is then a plain sum `advImpl A ⊕ lazyRO ⊕ tape`, and subroutines lift with `Embed.inl`/`trans`. An adversary that must call the RO directly instead gets a joint world `σ = σRO × AdvState`, where the adversary step is interpreted against the RO component (VCVio's `simulateQ`). `Embed`'s lens onto `σRO` still lifts simulator subroutines proved against `lazyRO` alone.
@@ -641,7 +641,7 @@ Build with `lake build CaliperOracle -j 2` (sketches take about 4 GB RSS). Gate 
 |---|---|---|---|---|---|
 | 0 | Scaffolding | `lakefile.lean` (3 lines), `CaliperOracle.lean` | library target, axiom-check test file | easy, 0.25 d | **critical** |
 | 1 | Interface, syntax, costs | `CaliperOracle/Syntax.lean` | `OSpec`, `comap`/`sum`/`empty` (+ rfl lemmas), `Stmt ι w`, `mapO` (+ `mapO_id`, `mapO_comp`), `UsesOnly`/`QueryFree`/`WellArity` + `Decidable` instances, `toEmpty`, `Writes`/`Touches`/`Straight`/`staticTime`, `OCost`, `Admissible`, `comap`, `ofCost`, `HonestFor`, `TapeOp`/`tapeSpec`/`HasTape` | easy, 1 d | **critical** |
-| 2 | Machine and `Exec` | `CaliperOracle/Exec.lean` | `State`, `setRegs`, `Query`, `Transcript`, spec-indexed `Exec` (G1), `deterministic`, `prefix_unique`, `coherent`, `withCostModel`, `transcript_nil_of_queryFree`, `query_arity`, `Exec.mapO`/`of_mapO`, `peak_le_time`, `straight_time_eq` | medium, 2–3 d (oracle from D plus premises) | **critical** |
+| 2 | Machine and `Exec` | `CaliperOracle/Exec.lean` | `State`, `setRegs`, `Query`, `Transcript`, spec-indexed `Exec` (G1), `deterministic`, `prefix_unique`, `coherent`, `withCostModel`, `transcript_nil_of_queryFree`, `query_arity`, `Exec.mapO`/`of_mapO`, `peak_le_time`, `straight_time_eq` | medium, 2–3 d (port from D plus premises) | **critical** |
 | 3 | Implementations and weights | `CaliperOracle/Trace.lean` | `Impl` (Option), `DImpl`, `Lossless`, `trace`, `trace_append`, `lik`, `StratSet`, `kraft_bounded`, `Impl.sum`, `Impl.comap`, `trace_comap` | medium, 1.5 d (Kraft's inductive step sums over `some` answers) | **critical** |
 | 4 | The functional | `CaliperOracle/WP.lean` | `res`, `ev`, `wpT`/`wp`, `wp_mono`/`add`/`const_mul`, `wp_one_le_one`, `wp_ind_compl_eq_zero`, `wpT_seq`, `wp_ifNZ_*`, `wp_query`, `wp_of_exec_nil`, `wp_withCostModel` | medium, 2 d | **critical** |
 | 5 | Program logic | `CaliperOracle/Logic.lean` | `Triple`, `TripleD`, `ProbTriple`, `conseq`, **`seq`**, `ifNZ`, `query`, `of_triple`, `of_tripleD`; `ProbTripleE` + `seq` + `iff_probTriple` | easy–medium, 1.5 d (+0.5 d for E) | **critical** (d); `ProbTripleE` nice |
