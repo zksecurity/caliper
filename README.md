@@ -30,11 +30,10 @@ mapping each running time (a natural number, or ∞ for the mass that faults, di
 A program that calls no oracle runs the same against every implementation, and its runtime PMF is a point distribution.
 Adversaries are Caliper code too: an extractor is a Caliper program that answers an adversary's calls with its own code (linking) and rewinds it by running it again.
 
-## Specifications and Concrete Runtime Claims
+## Specifications
 
 A verifier states what a program must do and cost as a `Spec` (`Caliper/Spec.lean`): an oracle implementation, a cost model, inputs, a pre- and postcondition, and a selected expected-time bound, memory bound, or both, proved separately and recombined into one `ProbTriple`.
-`Spec` needs nothing beyond Caliper.
-The opt-in `CaliperConcrete` library (`lake build CaliperConcrete`) adds `ConcreteRuntime Sp c D`: the program `c` meets `Sp` and its Concrete tree has digest `D`, which shows it was computed in the build; `#check_runtime` checks such a claim. See [docs/concrete-programs.md](docs/concrete-programs.md).
+To commit to which program meets a `Spec`, see [Concrete](https://github.com/zksecurity/concrete)'s Caliper bridge.
 
 
 ## Correspondence to RISC-V

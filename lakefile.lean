@@ -20,15 +20,4 @@ lean_lib CaliperExamples where
 imported by `Caliper`; users running `lake build Caliper` never build it. -/
 lean_lib CaliperTest where
 
--- Concrete is pinned to the same Lean and Mathlib; declared before Mathlib so that Mathlib's pin
--- stays authoritative (Lake resolves in reverse order).
-require concrete from git "https://github.com/zksecurity/concrete" @ "082995d5938668b00d67bc0a989ba5b837f62787"
-
 require mathlib from git "https://github.com/leanprover-community/mathlib4"@"fc4f59e577feb1a4956671bc04ac18aaaf8cd842"
-
-/-- Opt-in: Caliper programs as Concrete trees, and `ConcreteRuntime`: a program meeting a
-`Caliper.Spec` has a tree with a given digest; accepted by `#check_claim`, the program was
-written out in the build. Depends on `Caliper` and `Concrete`; not a
-default target and not imported by `Caliper`, `CaliperExamples` or `CaliperTest`, so
-`lake build Caliper` builds no Concrete module. Built in CI. -/
-lean_lib CaliperConcrete where

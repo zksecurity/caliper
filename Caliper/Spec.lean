@@ -25,10 +25,6 @@ A deterministic program's separately proved `TimeTriple` and `SpaceTriple` (quer
 give the two halves under every implementation, with any hidden-state invariant framed
 (`ProbTimeTriple.of_timeTriple`, `ProbSpaceTriple.of_spaceTriple`, by the same point
 evaluation `wp_of_exec_nil` as `ProbTriple.of_triple`), and so `Spec.Holds`.
-
-Nothing here depends on Concrete. A claim that some program meeting a `Spec` was written out
-in the build and can be read back is the opt-in `ConcreteRuntime` of the separate library
-`CaliperConcrete` (`docs/concrete-programs.md`).
 -/
 
 open scoped ENNReal
@@ -232,10 +228,5 @@ theorem Holds.of_probTriple {T : Sp.Input → ℝ≥0∞} {B : Sp.Input → ℤ 
     (fun B' hB' i => by simp [hB] at hB'; subst hB'; exact (h i).space)
 
 end Spec
-
-/-- **A runtime claim.** The program `c` meets `Sp`. `c` may be the output of any computation,
-however expensive; `ConcreteRuntime` (in `CaliperConcrete`) adds that its tree has a given
-digest, which forces the build to compute it. -/
-def Runtime (Sp : Spec ι w) (c : Stmt ι w) : Prop := Sp.Holds c
 
 end Caliper
