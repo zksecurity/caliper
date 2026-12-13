@@ -119,7 +119,6 @@ Its fixed cost and the expected cost answer different questions.
 
 The top-level `CaliperExamples` Lake library is a default build target and an explicit CI target.
 It checks fixed-tape replay and proves probability and resource statements.
-The RV64 differential suite continues to cover the supported deterministic lowering; oracle calls report an explicit unsupported-backend error.
 
 ## What the Migration Removed
 

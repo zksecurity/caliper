@@ -4,8 +4,8 @@ import CaliperExamples
 /-!
 # Axiom audit
 
-Imported by the `CaliperTest` root, so `lake build CaliperTest` (and CI's differential job)
-runs it; build it alone with `lake build CaliperTest.Axioms`.
+Imported by the `CaliperTest` root, so `lake build CaliperTest` (and CI) runs it; build it
+alone with `lake build CaliperTest.Axioms`.
 
 Two checks:
 1. `#print axioms` for the headline theorems of every module. The expected answer is a

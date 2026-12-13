@@ -15,7 +15,7 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - **Type**: one of `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`, `style`, `ci`,
   `build`.
 - **Scope** (optional): the part of the library touched, in lower case, for example `core`,
-  `witgen`, `rv64`, `readme`, `assets`.
+  `witgen`, `corpus`, `readme`, `assets`.
 - **Description**: imperative mood ("add", not "added"), lower case, no final period, and a
   subject line of at most 50 characters.
 - **Body** (optional): separated by a blank line, wrapped at 72 characters. Say what changed

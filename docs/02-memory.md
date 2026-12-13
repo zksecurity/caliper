@@ -100,7 +100,7 @@ Register *values* are framed by `Stmt.Writes`, as always.
 
 On lowering: the inferred live ranges are exactly what a backend colors.
 `Stmt.regPeak outs` bounds the number of simultaneously live registers at any program point, with `outs` live at exit.
-In straight-line code live ranges are intervals, so interval-coloring them renames the unboundedly many fresh names onto `regPeak outs` physical slots: there the certified static peak *is* the frame size of a RISC-V lowering's register file.
+In straight-line code live ranges are intervals, so interval-coloring them renames the unboundedly many fresh names onto `regPeak outs` physical slots: there the certified static peak *is* the frame size of a lowering's register file.
 Branching code is different: live ranges that cross an `ifNZ` join are not intervals, so the frame can need more slots than the most registers live at one point.
 Liveness itself is sound for arbitrary code, including hand-written `Stmt`: it is computed from the reads that actually occur, so a register stays live as long as some later instruction may read it.
 The exit set matters: `regPeak₀ = regPeak ∅` counts nothing live at exit, which undercounts a program that returns values in registers (the corpus `DivMod` has `regPeak₀ = 4` but needs 5 slots to keep its four results).
