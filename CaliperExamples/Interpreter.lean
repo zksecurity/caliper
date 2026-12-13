@@ -7,7 +7,7 @@ import Caliper.WP
 `run S C H fuel c s st` executes `c` against a deterministic implementation `H` started in
 hidden state `st`, and returns the final machine and hidden states, the transcript, and the
 time and memory. These pins are checked by `decide`, i.e. by evaluating the interpreter in
-the kernel. They show a stateful counter port, a two-argument port that logs its calls,
+the kernel. They show a stateful counter oracle, a two-argument oracle that logs its calls,
 the arity discipline (every ill-shaped call faults), oracle aborts, two implementations
 side by side (`DImpl.sum`), and the replay certificate turning a run into a point
 evaluation of `wp` (`wpT_of_run`).
@@ -18,7 +18,7 @@ open scoped ENNReal
 
 namespace CaliperExamples.Interpreter
 
-/-- One port, the counter: no arguments, one answer word, the call count. -/
+/-- One oracle, the counter: no arguments, one answer word, the call count. -/
 def ctrSpec : OSpec Unit := ⟨fun _ => 0, fun _ => 1⟩
 
 /-- A counter oracle: answers its hidden call count and increments it. -/
@@ -52,7 +52,7 @@ example : (run ctrSpec { CostModel.unit with bin := fun _ => 5 } (ctrD 8) 10
     ctrProg (State.init 8) 0).map (fun r => r.2.2.2.1) = some 7 := by
   decide
 
-/-- Arity is checked like `Exec`: a call with one argument register to a 0-argument port
+/-- Arity is checked like `Exec`: a call with one argument register to a 0-argument oracle
 faults. -/
 example : run ctrSpec .unit (ctrD 8) 10 (.query () [0] [3] : Stmt Unit 8)
     (State.init 8) 0 = none := by decide
@@ -61,7 +61,7 @@ example : run ctrSpec .unit (ctrD 8) 10 (.query () [0] [3] : Stmt Unit 8)
 example : run ctrSpec .unit (ctrD 8) 10 (.query () [0, 1] [] : Stmt Unit 8)
     (State.init 8) 0 = none := by decide
 
-/-- A repeated destination faults, even when the lengths match (here a two-word port). -/
+/-- A repeated destination faults, even when the lengths match (here a two-word oracle). -/
 example : run ⟨fun _ => 0, fun _ => 2⟩ .unit
     (fun _ _ n => some ([BitVec.ofNat 8 n, 0], n + 1) : DImpl Unit ℕ 8) 10
     (.query () [0, 0] [] : Stmt Unit 8) (State.init 8) 0 = none := by decide
@@ -75,7 +75,7 @@ example : run ctrSpec .unit
 example : run ctrSpec .unit (fun _ _ _ => none : DImpl Unit ℕ 8) 10
     (.query () [0] [] : Stmt Unit 8) (State.init 8) 0 = none := by decide
 
-/-- A two-argument port (a toy compression function `h(x, y) = x * y + 1`) that keeps a call
+/-- A two-argument oracle (a toy compression function `h(x, y) = x * y + 1`) that keeps a call
 log in its hidden state. -/
 def mulD : DImpl Unit (List (List (Word 8))) 8 := fun _ x log =>
   match x with

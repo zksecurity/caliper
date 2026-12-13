@@ -42,7 +42,7 @@ theorem not_cond_of_flag_zero {c : Prop} [Decidable c]
   rw [Nat.mod_eq_of_lt h2, Nat.zero_mod] at h
   exact one_ne_zero h
 
-/-- The reference interpreter `run` on deterministic code (no ports, so no oracle is
+/-- The reference interpreter `run` on deterministic code (no oracles, so no oracle is
 needed and the transcript is empty), reporting `(state, time, net, peak)`. -/
 def runPure (C : CostModel) (fuel : ℕ) (c : Stmt Empty w) (s : State w) : Option (Outcome w) :=
   (run OSpec.empty C DImpl.abort fuel c s ()).map fun (s', _, _, t, d, p) => (s', t, d, p)

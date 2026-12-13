@@ -10,9 +10,9 @@ with their own code and rewind it by running it again. This module is the linkin
 of the design of record `docs/design/linking.md` (§1–§5).
 
 * **Syntax.** A handler `h : Handler ι κ w` is a macro: code over `ι` for each call site
-  (port, destination registers, argument registers) of a `κ` port. `Stmt.subst h` replaces
+  (oracle, destination registers, argument registers) of a `κ` oracle. `Stmt.subst h` replaces
   every call by its expansion; `Stmt.link h` on `Stmt (ι ⊕ κ) w` is the case that keeps the
-  `ι` ports. Laws: `subst_pass`, `subst_mapO`, `subst_subst`, `link_mapO_inl`/`inr`,
+  `ι` oracles. Laws: `subst_pass`, `subst_mapO`, `subst_subst`, `link_mapO_inl`/`inr`,
   `subst_unroll`.
 * **Separation.** A `Footprint` names the handler-private registers and buffers. The linked
   code must satisfy `Stmt.Avoids F` (decidable; reads, writes and dead code alike), and
@@ -36,7 +36,7 @@ of the design of record `docs/design/linking.md` (§1–§5).
   the statement.
 * **Linking theorems.** `ProbTriple.subst'` (time `T + (K - 1) · N`), `ProbTriple.subst`
   (time `K · T`), `ProbTriple.link` (sum worlds).
-* **Logs and adversaries.** `Impl.record J q`: `J` with a per-port answer log that aborts
+* **Logs and adversaries.** `Impl.record J q`: `J` with a per-oracle answer log that aborts
   when full, with the exact laws `trace_record` and `wpT_record`. An adversary's contract
   is `Stmt.AdvContract`: worst-case resources over every answer and almost-sure termination
   against every lossless oracle; `AdvContract.probTriple` and `AdvContract.probTriple_record`
@@ -56,7 +56,7 @@ variable {ι κ μ σ ρ : Type} {w : ℕ}
 
 /-! ## Handlers and substitution -/
 
-/-- A macro handler: code over `ι` for each call site of a `κ` port, generated from the
+/-- A macro handler: code over `ι` for each call site of a `κ` oracle, generated from the
 call's destination and argument registers. -/
 abbrev Handler (ι κ : Type) (w : ℕ) := κ → List Reg → List Reg → Stmt ι w
 
@@ -86,7 +86,7 @@ def Stmt.subst (h : Handler ι κ w) : Stmt κ w → Stmt ι w
   | .ifNZ c a b => .ifNZ c (a.subst h) (b.subst h)
   | .whileNZ g c b => .whileNZ (g.subst h) c (b.subst h)
 
-/-- **Linking.** Substitute handler code for the `κ` ports, keep the `ι` ports. -/
+/-- **Linking.** Substitute handler code for the `κ` oracles, keep the `ι` oracles. -/
 def Stmt.link (h : Handler ι κ w) (c : Stmt (ι ⊕ κ) w) : Stmt ι w :=
   c.subst (Handler.sum Handler.pass h)
 
@@ -116,7 +116,7 @@ theorem Stmt.subst_subst (h₁ : Handler κ μ w) (h₂ : Handler ι κ w) (c : 
     (c.subst h₁).subst h₂ = c.subst (fun o dsts args => (h₁ o dsts args).subst h₂) := by
   induction c <;> simp_all [Stmt.subst]
 
-/-- Code that never calls a linked port is unchanged by linking. -/
+/-- Code that never calls a linked oracle is unchanged by linking. -/
 @[simp] theorem Stmt.link_mapO_inl (h : Handler ι κ w) (c : Stmt ι w) :
     (c.mapO Sum.inl).link h = c := by
   rw [Stmt.link, Stmt.subst_mapO]
@@ -127,7 +127,7 @@ theorem Stmt.link_mapO_inr (h : Handler ι κ w) (c : Stmt κ w) :
     (c.mapO Sum.inr).link h = c.subst h := by
   rw [Stmt.link, Stmt.subst_mapO]; rfl
 
-/-- Code without ports is unchanged by substitution, up to the trivial renaming. -/
+/-- Code without oracles is unchanged by substitution, up to the trivial renaming. -/
 theorem Stmt.subst_empty (h : Handler ι Empty w) (c : Stmt Empty w) :
     c.subst h = c.mapO Empty.elim := by
   induction c with
@@ -381,7 +381,7 @@ theorem Exec.transfer {c : Stmt ι w} {s s' : State w} {τ : Transcript ι w} {t
     exact ⟨sa₃, .while_step e₁ (by rw [h₁.1 _ hc.2.1]; exact hnz) e₂ e₃, h₃,
       o₁.trans (o₂.trans o₃)⟩
 
-/-- **Transfer across worlds** for port-free code, renamed into two different interfaces:
+/-- **Transfer across worlds** for oracle-free code, renamed into two different interfaces:
 the leaf case of the simulations. -/
 theorem Exec.transfer_empty {SJ : OSpec κ} {c : Stmt Empty w} (hc : c.Avoids F)
     {s s' : State w} {τ : Transcript ι w} {t : ℕ} {d p : ℤ}
@@ -542,7 +542,7 @@ theorem Steps.split {X : Type} {step : X → Query κ w → X → Prop} {x z : X
       exact ⟨y, .cons hs h₁, h₂⟩
 
 /-- **The handler keeps a ghost in step.** `β` reads only the private part, and each
-expansion from `Inv` moves it along `step`, given the abstract interaction (the port, the
+expansion from `Inv` moves it along `step`, given the abstract interaction (the oracle, the
 argument words, the answer the expansion leaves in the destinations). -/
 def HandlerTracks {X : Type} (S : OSpec ι) (C : CostModel) (SJ : OSpec κ) (h : Handler ι κ w)
     (F : Footprint) (Inv : State w → Prop) (β : State w → X)
@@ -888,7 +888,7 @@ the hidden state of `J`.
   faults and divergence are exactly `J`'s aborts.
 
 The equation is a `wp` of handler code in the world `I`, so handlers may draw fresh coins
-or call any outer port, and it is proved with the ordinary program logic on the handler. -/
+or call any outer oracle, and it is proved with the ordinary program logic on the handler. -/
 structure Implements (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (SJ : OSpec κ)
     (J : Impl κ ρ w) (h : Handler ι κ w) (F : Footprint) (α : State w → σ → ρ)
     (Inv : State w → Prop) (K Mh : ℕ) : Prop extends HandlerSafe S C SJ h F Inv K Mh where
@@ -928,7 +928,7 @@ calls stay calls (cost `1 ≤ K`, they write only their destinations, so `β` an
 unchanged), `κ` calls are expanded by `h`. This is the hypothesis `ProbTriple.link` takes.
 
 The outer world must be stateless because a right call of `I.sum J` leaves the left state
-alone, while the expansion of `h` may call the outer ports. -/
+alone, while the expansion of `h` may call the outer oracles. -/
 theorem Implements.sum_pass {S : OSpec ι} {I : Impl ι Unit w} {C : CostModel}
     {SJ : OSpec κ} {J : Impl κ ρ w} {h : Handler ι κ w} {F : Footprint} {β : State w → ρ}
     {Inv : State w → Prop} {K Mh : ℕ}
@@ -1042,7 +1042,7 @@ def LinkGood (c : Stmt κ w) : Prop :=
       (fun f => wpT S I C (c.subst h) s σ₀ fun _ r σ' => f (r, σ'))
       (fun g => wpT SJ J C c sa (α s σ₀) fun τ r ρ' => g (τ, r, ρ'))
 
-/-- Port-free leaves: both sides are point evaluations at related outcomes, or both zero. -/
+/-- Oracle-free leaves: both sides are point evaluations at related outcomes, or both zero. -/
 theorem linkGood_leaf (hinv : ∀ s s', F.AgreeOn s s' → Inv s → Inv s')
     (hα : ∀ σ₀ s s', F.AgreeOn s s' → α s σ₀ = α s' σ₀) {c : Stmt Empty w}
     (hc : c.Avoids F) : LinkGood S I C SJ J h F α Inv K Mh (c.mapO Empty.elim) := by
@@ -1340,7 +1340,7 @@ end linking
 
 /-! ## Bounded logs: `Impl.record` -/
 
-/-- The answers of a transcript, per port, in order. -/
+/-- The answers of a transcript, per oracle, in order. -/
 def ansLog [DecidableEq κ] (τ : Transcript κ w) (k : κ) : List (List (Word w)) :=
   (τ.filter fun q => q.o = k).map (·.ans)
 
@@ -1361,7 +1361,7 @@ theorem length_ansLog_le [DecidableEq κ] (τ : Transcript κ w) (k : κ) :
   rw [List.length_map]
   exact List.length_filter_le _ _
 
-/-- **`J` with a per-port answer log of capacity `q`** in its hidden state: a call to `k`
+/-- **`J` with a per-oracle answer log of capacity `q`** in its hidden state: a call to `k`
 with `q k` answers already logged aborts, every other call is `J`'s, with its answer
 appended to `k`'s log. A handler that logs into a buffer of length `q k` through a cursor
 implements it exactly (the store past the end faults exactly when the record aborts), and
@@ -1618,7 +1618,7 @@ theorem Stmt.AdvContract.probTriple (hA : A.AdvContract SA C P Q T D M) {J : Imp
   ProbTriple.of_mass_bound (fun s ρ₀ hs => hA.ast ρ J hJ s ρ₀ hs) hA.bound fun _ _ h => h
 
 /-- The adversary's triple against a lossless oracle with an answer log of capacity at
-least `T` per port, from the empty log: the worst-case bound keeps the log from filling. -/
+least `T` per oracle, from the empty log: the worst-case bound keeps the log from filling. -/
 theorem Stmt.AdvContract.probTriple_record [DecidableEq κ] (hA : A.AdvContract SA C P Q T D M)
     {J : Impl κ ρ w} (hJ : J.Lossless SA) {q : κ → ℕ} (hq : ∀ k, T ≤ q k) :
     ProbTriple SA (J.record q) C (fun s st => P s ∧ st.2 = fun _ => []) A (fun s _ => Q s)

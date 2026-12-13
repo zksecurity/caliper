@@ -4,7 +4,7 @@ import CaliperVCVio.Lift
 # The denotation of linked code
 
 Caliper links Caliper code in for an oracle (`Stmt.subst`, `Stmt.link`, `Caliper/Link.lean`):
-every call site `dsts ← k(args)` of a `κ` port is replaced by handler code over `ι`. On the
+every call site `dsts ← k(args)` of a `κ` oracle is replaced by handler code over `ι`. On the
 VCVio side, answering an oracle by other code is `simulateQ`.
 
 * `denoteWith Q` (`Denote.lean`): the denotation with the meaning of a call site given by `Q`
@@ -196,17 +196,17 @@ theorem denote_subst_factor_pass (n B : ℕ) (c : Stmt ι w) (hc : c.WellArity S
     (fun n B o dsts args s _ => denoteQuery_eq_callOfHandler n B o dsts args s) n B c hc s
   rwa [Stmt.subst_pass] at this
 
-/-- The renaming handler: a `κ`-call becomes the same call at port `e k`. -/
+/-- The renaming handler: a `κ`-call becomes the same call at oracle `e k`. -/
 def renameHandler (e : κ → ι) : Handler ι κ w := fun k dsts args => .query (e k) dsts args
 
-/-- Its denoted word-level handler: one `ask` at the renamed port, charged `1`. -/
+/-- Its denoted word-level handler: one `ask` at the renamed oracle, charged `1`. -/
 noncomputable def renameHandlerDen (S : OSpec ι) (e : κ → ι) : WordHandlerDen S (S.comap e) w :=
   fun _ B q => if 1 ≤ B then
       (fun a : Vec w (S.cod (e q.1)) =>
         (([⟨e q.1, q.2.toList, a.toList⟩] : Transcript ι w), a, 1)) <$> ask S ⟨e q.1, q.2⟩
     else stop S
 
-/-- **Non-vacuity, a proper handler.** Renaming ports by handler code meets the factorization
+/-- **Non-vacuity, a proper handler.** Renaming oracles by handler code meets the factorization
 hypothesis (at every call site and positive fuel), so `denote_subst_factor` applies to it. -/
 theorem renameHandler_factor (e : κ → ι) (n B : ℕ) (k : κ) (dsts args : List Reg)
     (s : State w) :

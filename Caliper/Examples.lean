@@ -29,7 +29,7 @@ The worked programs, in increasing order of interest:
 At the end, the builder surface is connected to the hand-written core syntax by
 evaluation, and `#eval` runs the reference interpreter against the proved bounds.
 
-All programs are deterministic library code, generic in the port type `ι`, and their
+All programs are deterministic library code, generic in the oracle type `ι`, and their
 triples hold against every interface `S` (a `Triple` is about query-free runs). The
 `#eval` pins instantiate `ι := Empty` and run against `OSpec.empty` with the aborting
 implementation `DImpl.abort`.

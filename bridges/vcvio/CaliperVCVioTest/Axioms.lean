@@ -1,5 +1,5 @@
 import CaliperVCVio
-import CaliperVCVio.PortBounds
+import CaliperVCVio.OracleBounds
 import CaliperVCVio.Fork
 import CaliperVCVioExamples
 
@@ -97,7 +97,7 @@ open Caliper CaliperVCVio
 -- Bounds
 #print axioms denote_isTotalQueryBound
 #print axioms denote_isQueryBoundP_clock
-#print axioms denote_isQueryBoundP_port
+#print axioms denote_isQueryBoundP_oracle
 -- Word
 #print axioms WordIface.impl_arg
 #print axioms WordIface.simulateQ_impl

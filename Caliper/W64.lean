@@ -14,10 +14,10 @@ so that
 * every generic theorem still applies *definitionally*, nothing being redefined or
   restated; `Caliper64.Stmt ι` *is* `Caliper.Stmt ι 64` up to `rfl`.
 
-## The port type
+## The oracle type
 
-Statements are oracle-parametric: `Caliper64.Stmt ι` calls the ports `ι`. The port type
-is an optional parameter defaulting to the **tape world** `TapeOp`, whose single port
+Statements are oracle-parametric: `Caliper64.Stmt ι` calls the oracles `ι`. The oracle type
+is an optional parameter defaulting to the **tape world** `TapeOp`, whose single oracle
 `rand` returns one uniform word: a bare `Stmt` is `Stmt TapeOp`, the old randomized
 machine. Deterministic code and code generic in its oracles are written at `Stmt ι` for a
 variable `ι`; a draw is `Stmt.rand d` at any `ι` with `[HasTape ι]`. Interfaces `S`,
@@ -44,13 +44,13 @@ open Caliper (TapeOp OSpec HasTape)
 /-- 64-bit machine words. -/
 abbrev Word := Caliper.Word 64
 
-/-- Infinite tapes of 64-bit words, for replaying the tape port deterministically. -/
+/-- Infinite tapes of 64-bit words, for replaying the tape oracle deterministically. -/
 abbrev RandomTape := Caliper.RandomTape 64
 
 /-- The all-zero tape. -/
 abbrev RandomTape.zero : RandomTape := Caliper.RandomTape.zero
 
-/-- Statements over 64-bit words calling the ports `ι`; by default the tape world. -/
+/-- Statements over 64-bit words calling the oracles `ι`; by default the tape world. -/
 abbrev Stmt (ι : Type := TapeOp) := Caliper.Stmt ι 64
 
 /-- Machine state with 64-bit registers and buffers. -/
@@ -59,10 +59,10 @@ abbrev State := Caliper.State 64
 /-- The initial state: all registers zero, all buffers empty and unallocated. -/
 abbrev State.init : State := Caliper.State.init 64
 
-/-- Oracle transcripts over 64-bit words: each call's port, argument and answer words. -/
+/-- Oracle transcripts over 64-bit words: each call's oracle, argument and answer words. -/
 abbrev Transcript (ι : Type := TapeOp) := Caliper.Transcript ι 64
 
-/-- One tape draw into register `d`, at any port type that has a tape port. -/
+/-- One tape draw into register `d`, at any oracle type that has a tape oracle. -/
 abbrev Stmt.rand {ι : Type} [HasTape ι] (d : Caliper.Reg) : Stmt ι := Caliper.Stmt.rand d
 
 /-! ## Semantics -/
@@ -80,13 +80,13 @@ abbrev Impl (ι σ : Type) := Caliper.Impl ι σ 64
 abbrev run {ι σ : Type} (S : OSpec ι) (C : Caliper.CostModel) (H : DImpl ι σ) :=
   Caliper.run S C H
 
-/-- Replay of a fixed tape: answers the tape port from the cursor, then advances it. -/
+/-- Replay of a fixed tape: answers the tape oracle from the cursor, then advances it. -/
 abbrev tapeD (tape : RandomTape) : DImpl TapeOp ℕ := Caliper.tapeD tape
 
 /-- The uniform law on 64-bit words. -/
 noncomputable abbrev uniformPMF : PMF Word := Caliper.uniformPMF 64
 
-/-- The tape port answered by a fresh uniform word at each call. -/
+/-- The tape oracle answered by a fresh uniform word at each call. -/
 noncomputable abbrev uniformImpl : Impl TapeOp Unit := Caliper.uniformImpl
 
 /-- Unconditional runtime distribution, including mass at infinity. -/
@@ -142,7 +142,7 @@ open Caliper.Build (var)
 /-- `x ← 3; y ← 4; r ← x + y`: the result register together with the generated
 program. `var` names its register with a counter; register lifetimes are inferred
 statically (`Stmt.regPeak`, `Liveness.lean`). The program calls no oracle, so it is
-written at every port type `ι`. -/
+written at every oracle type `ι`. -/
 def sum34 {ι : Type} : ℕ × Stmt ι := build do
   let x ← var 3
   let y ← var 4

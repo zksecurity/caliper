@@ -36,7 +36,7 @@ namespace Caliper
 variable {ι : Type} {w : ℕ}
 
 /-- Retry until a sampled word is zero. No instruction reads the attempt count. Generic in
-the port type: it draws from whatever tape port the world designates. -/
+the oracle type: it draws from whatever tape oracle the world designates. -/
 def retryZero [HasTape ι] (r : Reg) : Stmt ι w := .whileNZ (Stmt.rand r) r .skip
 
 /-- Every attempt costs at least one call and one branch. -/

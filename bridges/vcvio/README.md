@@ -50,15 +50,15 @@ VCVio's random oracle with `#guard_msgs` (two from the worked example `Example`,
 | `Walk` | the replay handler; `walk_denote_iff` (walking the denotation = Caliper's `run` against the replay `DImpl`, within the clock); soundness, completeness, monotonicity; `run_complete_fuel` |
 | `Adequacy` | `law_eq_tsum_trace`, `adequacy`, `adequacy_fuel`, `denoteLaw_mono`, Markov truncation |
 | `EvalDist` | `evalDist_eq_toPMF`, `adequacy_evalDist(_fuel)`, `runOpt` (failure as VCVio `OptionT`), `getD` soundness, support glue |
-| `Bounds`, `PortBounds` | `IsTotalQueryBound` from the clock; tight per-port `IsQueryBoundP` from Caliper's exact call counts |
+| `Bounds`, `OracleBounds` | `IsTotalQueryBound` from the clock; tight per-oracle `IsQueryBoundP` from Caliper's exact call counts |
 | `Word` | `WordIface` (typed oracle ↔ word interface), `Codec`, `simulateQ_impl` (commuting square), `decode` and its query bounds, `WordIface.sum` |
 | `Lift` | `SubSpec`s of interfaces, `Embed.toRaw_step`, `denote_mapO` (`Stmt.mapO` = `liftComp`), `sumWords`, `ofHandler_sumWords` (`Impl.sum` = `parallelStateT`) |
-| `Tape` | the tape port = `$ᵗ BitVec w` as a `StateT Unit` handler |
+| `Tape` | the tape oracle = `$ᵗ BitVec w` as a `StateT Unit` handler |
 | `Link` | `denote_subst`, `denote_link`, `denote_subst_factor` (with non-vacuity witnesses): the denotation of linked code |
 | `Fork` | instances for the fork lemmas, `seededForkRaw`, `wp_seededFork_le_seededForkRaw`, `ForkAdequacy` (a named proposition, not proved) |
 | `Example` | the worked example |
 | `CaliperVCVioExamples/RandomOracle` | A Caliper program against VCVio's `randomOracle`: the one-call law `roImpl_apply`, the query rule `ro_query`, `prog_consistent` (same pair twice, equal answers a.s.), `collide_prob` (distinct fresh pairs collide with probability exactly `2^-w`), their VCVio forms `prog_consistent_pr`/`collide_prob_pr`, reuse next to a second oracle (`prog_consistent_game`), and runs |
-| `CaliperVCVioExamples/Collision` | Collision resistance from time alone, for any Caliper program whose only oracle is the random oracle (`Stmt Unit w`, from any initial state, under any cost model; coins can be supplied in the initial state, a tape port next to the oracle is out of scope): `clock_coll_le` (finishing within time `B` with a collision in the table has probability at most `B(B-1)/2^(w+1)`, a joint event), worst-case (`coll_le_of_time`) and expected-time (`coll_le_of_probTriple`, Markov) forms, and the collision-finding game (`game_le_of_time`, `game_le_of_probTriple`). No query bound is assumed |
+| `CaliperVCVioExamples/Collision` | Collision resistance from time alone, for any Caliper program whose only oracle is the random oracle (`Stmt Unit w`, from any initial state, under any cost model; coins can be supplied in the initial state, a tape oracle next to the oracle is out of scope): `clock_coll_le` (finishing within time `B` with a collision in the table has probability at most `B(B-1)/2^(w+1)`, a joint event), worst-case (`coll_le_of_time`) and expected-time (`coll_le_of_probTriple`, Markov) forms, and the collision-finding game (`game_le_of_time`, `game_le_of_probTriple`). No query bound is assumed |
 | `CaliperVCVioTest/Axioms` | `#print axioms` of the headline theorems, and a scan of every theorem and definition of the bridge and its examples |
 
 ## What is proved
@@ -110,19 +110,19 @@ theorem adequacy_evalDist (h : QueryImpl (S.toSpec w) (StateT σ (OptionT ProbCo
   PolyFun's successful-output semantics `𝒟[runOpt …]` of `OptionT ProbComp`); reading a result with `getD default` is sound only if
   `default` loses (`lintegral_getD_eq`).
 
-**Query bounds for free** (`Bounds.lean`, `PortBounds.lean`). Every call costs exactly `1`, with
-no per-port prices:
+**Query bounds for free** (`Bounds.lean`, `OracleBounds.lean`). Every call costs exactly `1`, with
+no per-oracle prices:
 - `denote_isTotalQueryBound`: every path of the clock-`B` denotation makes at most `B` calls, for
   every cost table, with no hypothesis.
-- `denote_isQueryBoundP_port`: if every partial run (`Reaches`) and every complete run (`Exec`)
-  makes at most `K` calls to port `o` (Caliper's exact count `queries o τ`), every path of the
+- `denote_isQueryBoundP_oracle`: if every partial run (`Reaches`) and every complete run (`Exec`)
+  makes at most `K` calls to oracle `o` (Caliper's exact count `queries o τ`), every path of the
   denotation, successful or failing, makes at most `K` calls to `o`: VCVio's per-oracle budget
   `IsQueryBoundP (·.1 = o) K`.
 - `WordIface.typed_denote_isTotalQueryBound`, `WordIface.decode_denote_isTotalQueryBound`: the
   typed VCVio adversary inherits the bound. `WordIface.adequacy_typed` gives the law of the same
   typed computation `W.typed (denote …)` under the typed handler, so a VCVio reduction gets the
-  query bound and the probability statement on one computation. Per-port bounds exist at word
-  level only (`denote_isQueryBoundP_port`); there is no typed per-index bound yet.
+  query bound and the probability statement on one computation. Per-oracle bounds exist at word
+  level only (`denote_isQueryBoundP_oracle`); there is no typed per-index bound yet.
 
 **Typed oracles, lifting, sums** (`Word.lean`, `Lift.lean`): `WordIface.simulateQ_impl` (the
 commuting square), `denote_mapO` (`Stmt.mapO` is `liftComp` along a lawful `SubSpec`),
@@ -164,7 +164,7 @@ VCVio query bound. A user counter oracle next to the random oracle: `world_eq`
   `ForkAdequacy.Hyps` (a premise of the `Prop`), the two-stage rewinding experiment whose
   law Caliper's extractor has (`CaliperExamples.Rewind.forkE_dist`) equals the `𝒟`-expectation
   of VCVio's unfiltered seeded fork (`seededForkRaw`) of the adversary's clocked denotation, for
-  interfaces whose ports take no argument words and answer one word (the relay pattern). The
+  interfaces whose oracles take no argument words and answer one word (the relay pattern). The
   example's `advSpec 0` qualifies; its `toyA` hashes a register, so it does not. The proof plan
   is in the docstring. It works on successful transcripts only, because the worst-case time
   hypothesis bounds terminating runs and says nothing about runs that never finish.
@@ -175,7 +175,7 @@ VCVio query bound. A user counter oracle next to the random oracle: `world_eq`
   `ForkAdequacy`, a classifier that returns `none` on a failed denotation, so that an accepted
   pair has two successful runs. With the observable `forkObs 1` the chain bounds only the
   probability that both runs succeed: the observable sees final outcomes, not transcripts, so a
-  bound carrying forking information needs an adversary that records the fork-port answer in its
+  bound carrying forking information needs an adversary that records the fork-oracle answer in its
   final state (the relay pattern) and a lemma tying that value to the seed.
 
 ## Notes and risks

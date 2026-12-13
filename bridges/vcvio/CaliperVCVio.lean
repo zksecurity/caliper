@@ -4,7 +4,7 @@ import CaliperVCVio.Walk
 import CaliperVCVio.Adequacy
 import CaliperVCVio.EvalDist
 import CaliperVCVio.Bounds
-import CaliperVCVio.PortBounds
+import CaliperVCVio.OracleBounds
 import CaliperVCVio.Word
 import CaliperVCVio.Lift
 import CaliperVCVio.Tape

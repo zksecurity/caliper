@@ -16,12 +16,12 @@ runtime values, so a program cannot alias two buffers; buffer *lengths* are full
 dynamic.
 
 **Oracles.** The machine's only source of input is the call `query o dsts args`: it sends
-the words in the registers `args` to the port `o : ι` of an interface `S : OSpec ι`, and
-writes the answer words into `dsts`. Ports are syntax, like registers and buffer names. The
-interface fixes each port's argument and answer arity, and a call whose register lists do
+the words in the registers `args` to the oracle `o : ι` of an interface `S : OSpec ι`, and
+writes the answer words into `dsts`. Oracles are syntax, like registers and buffer names. The
+interface fixes each oracle's argument and answer arity, and a call whose register lists do
 not match it has no derivation: it faults. What an oracle *does* is not part of the
 machine: `Exec` is relational in the answers, recording them in a transcript. The random
-tape is one port (`TapeOp`, `tapeSpec`, `Stmt.rand`); a fixed tape, a hash function or an
+tape is one oracle (`TapeOp`, `tapeSpec`, `Stmt.rand`); a fixed tape, a hash function or an
 adversary are implementations of an interface. Every call costs exactly one time unit, and
 oracles are computationally magic: whatever they compute and whatever state they keep is
 free beyond that unit and outside the memory metric. The number of calls is bounded by the
@@ -128,7 +128,7 @@ x86/ARM, where the shift amount is masked, must emit an explicit mask. -/
 
 /-! ## Oracle interfaces -/
 
-/-- An oracle interface: for each port, the number of argument words (`dom`) and of
+/-- An oracle interface: for each oracle, the number of argument words (`dom`) and of
 answer words (`cod`). Arity is part of the interface so that one call moves a number of
 words fixed by the interface, never by the program or the oracle. -/
 structure OSpec (ι : Type) where
@@ -137,7 +137,7 @@ structure OSpec (ι : Type) where
   /-- Answer arity, in words. -/
   cod : ι → ℕ
 
-/-- Restrict an interface along a port map: the ports of `ι` inherit the arities of their
+/-- Restrict an interface along an oracle map: the oracles of `ι` inherit the arities of their
 images. -/
 def OSpec.comap (S : OSpec κ) (e : ι → κ) : OSpec ι := ⟨S.dom ∘ e, S.cod ∘ e⟩
 
@@ -145,10 +145,10 @@ def OSpec.comap (S : OSpec κ) (e : ι → κ) : OSpec ι := ⟨S.dom ∘ e, S.c
 def OSpec.sum (S₁ : OSpec ι) (S₂ : OSpec κ) : OSpec (ι ⊕ κ) :=
   ⟨Sum.elim S₁.dom S₂.dom, Sum.elim S₁.cod S₂.cod⟩
 
-/-- The interface with no ports (deterministic code). -/
+/-- The interface with no oracles (deterministic code). -/
 def OSpec.empty : OSpec Empty := ⟨Empty.elim, Empty.elim⟩
 
-/-- Every port moves at most `K` words per call (arguments plus answers). -/
+/-- Every oracle moves at most `K` words per call (arguments plus answers). -/
 def OSpec.MaxArity (S : OSpec ι) (K : ℕ) : Prop := ∀ o, S.dom o + S.cod o ≤ K
 
 @[simp] theorem OSpec.comap_dom (S : OSpec κ) (e : ι → κ) (o : ι) :
@@ -196,7 +196,7 @@ theorem OSpec.MaxArity.mono {S : OSpec ι} {K K' : ℕ} (h : S.MaxArity K) (hK :
 
 /-! ## Syntax -/
 
-/-- Statements over the oracle ports `ι`. The whole language, and the whole surface the
+/-- Statements over the oracles `ι`. The whole language, and the whole surface the
 cost model has to be trusted about. Structures, typed values, arrays-of-structs and
 subroutines are built on top at *generation* time (`Builder.lean`) and compile to these
 instructions. Deterministic code is written generically in `ι`, so it runs unchanged in
@@ -208,12 +208,12 @@ inductive Stmt (ι : Type) (w : ℕ) where
   | seq (c₁ c₂ : Stmt ι w)
   /-- `d ← v` -/
   | imm (d : Reg) (v : Word w)
-  /-- `dsts ← o(args)`: one oracle call. Sends the words in the registers `args` to port
+  /-- `dsts ← o(args)`: one oracle call. Sends the words in the registers `args` to oracle
   `o` and writes the answer words into `dsts`. Costs exactly one time unit whatever the
   table (oracles are computationally magic), and is memory-neutral (oracle state is
   outside the memory metric). A call whose register lists do not match the interface, or
   whose `dsts` repeat a register, has no derivation (`Exec.query`): it faults. The old
-  `rand d` is `Stmt.rand d`, one call to a tape port. -/
+  `rand d` is `Stmt.rand d`, one call to a tape oracle. -/
   | query (o : ι) (dsts args : List Reg)
   /-- `d ← a` -/
   | mov (d a : Reg)
@@ -256,9 +256,9 @@ deriving Repr, Inhabited, BEq, DecidableEq
 
 @[inherit_doc] infixr:60 " ;; " => Stmt.seq
 
-/-! ## Renaming ports -/
+/-! ## Renaming oracles -/
 
-/-- Rename ports along `e`: pure syntax, the functor action of `Stmt · w`. -/
+/-- Rename oracles along `e`: pure syntax, the functor action of `Stmt · w`. -/
 def Stmt.mapO (e : ι → κ) : Stmt ι w → Stmt κ w
   | .skip => .skip
   | .seq a b => .seq (a.mapO e) (b.mapO e)
@@ -315,9 +315,9 @@ theorem Stmt.mapO_injective {e : ι → κ} (he : Function.Injective e) :
     exact ⟨ih₁ h.1, h.2.1, ih₂ h.2.2⟩
   | _ => intro b h; cases b <;> simp_all [Stmt.mapO, he.eq_iff]
 
-/-! ## Which ports a program calls -/
+/-! ## Which oracles a program calls -/
 
-/-- `c.UsesOnly p`: every call site of `c` (reached or not) is at a port satisfying `p`.
+/-- `c.UsesOnly p`: every call site of `c` (reached or not) is at an oracle satisfying `p`.
 Decidable for decidable `p`. -/
 def Stmt.UsesOnly (p : ι → Prop) : Stmt ι w → Prop
   | .query o _ _ => p o
@@ -347,7 +347,7 @@ theorem Stmt.UsesOnly.mono {p q : ι → Prop} (hpq : ∀ o, p o → q o) :
   | .skip, _ | .imm .., _ | .mov .., _ | .un .., _ | .bin .., _ | .memResize .., _
     | .memResizeI .., _ | .memLen .., _ | .memLoad .., _ | .memStore .., _ => trivial
 
-/-- Query-free code uses only ports satisfying any predicate. -/
+/-- Query-free code uses only oracles satisfying any predicate. -/
 theorem Stmt.QueryFree.usesOnly {c : Stmt ι w} (h : c.QueryFree) (p : ι → Prop) :
     c.UsesOnly p :=
   h.mono fun _ hf => hf.elim
@@ -356,13 +356,13 @@ theorem Stmt.QueryFree.usesOnly {c : Stmt ι w} (h : c.QueryFree) (p : ι → Pr
     (c.mapO e).UsesOnly p ↔ c.UsesOnly (p ∘ e) := by
   induction c <;> simp_all [Stmt.mapO, Stmt.UsesOnly]
 
-/-- A renamed program calls only ports in the range of the renaming. -/
+/-- A renamed program calls only oracles in the range of the renaming. -/
 theorem Stmt.mapO_usesOnly_range (e : ι → κ) (c : Stmt ι w) :
     (c.mapO e).UsesOnly (· ∈ Set.range e) := by
   rw [Stmt.usesOnly_mapO]
   induction c <;> simp_all [Stmt.UsesOnly]
 
-/-- Every program over the empty port type is query-free. -/
+/-- Every program over the empty oracle type is query-free. -/
 theorem Stmt.queryFree_of_empty (c : Stmt Empty w) : c.QueryFree := by
   induction c with
   | query o => exact o.elim
@@ -437,9 +437,9 @@ theorem Stmt.QueryFree.wellArity {c : Stmt ι w} (h : c.QueryFree) (S : OSpec ι
   | seq _ _ ih₁ ih₂ | ifNZ _ _ _ ih₁ ih₂ | whileNZ _ _ _ ih₁ ih₂ => exact ⟨ih₁ h.1, ih₂ h.2⟩
   | _ => trivial
 
-/-! ## The tape port -/
+/-! ## The tape oracle -/
 
-/-- The single port of the random-tape interface. -/
+/-- The single oracle of the random-tape interface. -/
 inductive TapeOp where
   /-- Draw one word. -/
   | rand
@@ -451,13 +451,13 @@ def tapeSpec : OSpec TapeOp := ⟨fun _ => 0, fun _ => 1⟩
 @[simp] theorem tapeSpec_dom (o : TapeOp) : tapeSpec.dom o = 0 := rfl
 @[simp] theorem tapeSpec_cod (o : TapeOp) : tapeSpec.cod o = 1 := rfl
 
-/-- The tape port moves one word per call. -/
+/-- The tape oracle moves one word per call. -/
 theorem tapeSpec_maxArity : tapeSpec.MaxArity 1 := fun _ => le_rfl
 
-/-- A port type with a designated tape port, for generic library code that draws words
+/-- An oracle type with a designated tape oracle, for generic library code that draws words
 without being renamed (`Stmt.rand`). -/
 class HasTape (ι : Type) where
-  /-- The tape port. -/
+  /-- The tape oracle. -/
   tape : ι
 
 instance : HasTape TapeOp := ⟨.rand⟩
@@ -470,11 +470,11 @@ instance (priority := 200) instHasTapeSumInl [HasTape ι] : HasTape (ι ⊕ κ) 
 instance (priority := 100) instHasTapeSumInr [HasTape κ] : HasTape (ι ⊕ κ) :=
   ⟨.inr HasTape.tape⟩
 
-/-- The old `rand d` as a derived instruction: one call to the tape port, no arguments,
+/-- The old `rand d` as a derived instruction: one call to the tape oracle, no arguments,
 answer into `d`. -/
 abbrev Stmt.rand [HasTape ι] (d : Reg) : Stmt ι w := .query HasTape.tape [d] []
 
-/-- `rand` is well-formed for any interface giving the tape port arity `0 → 1`. -/
+/-- `rand` is well-formed for any interface giving the tape oracle arity `0 → 1`. -/
 theorem Stmt.wellArity_rand [HasTape ι] (S : OSpec ι) (hd : S.dom HasTape.tape = 0)
     (hc : S.cod HasTape.tape = 1) (d : Reg) :
     (Stmt.rand (w := w) d : Stmt ι w).WellArity S := by
@@ -717,7 +717,7 @@ theorem regs_setRegs_of_nodup (s : State w) {ds : List Reg} {vs : List (Word w)}
 
 /-! ## Transcripts -/
 
-/-- One oracle interaction: the port, the words sent, the words received. -/
+/-- One oracle interaction: the oracle, the words sent, the words received. -/
 structure Query (ι : Type) (w : ℕ) where
   o : ι
   arg : List (Word w)
@@ -727,7 +727,7 @@ deriving DecidableEq, Repr
 /-- The oracle interactions of a run, in order. -/
 abbrev Transcript (ι : Type) (w : ℕ) := List (Query ι w)
 
-/-- Rename the port of an interaction. -/
+/-- Rename the oracle of an interaction. -/
 def Query.map (e : ι → κ) (q : Query ι w) : Query κ w := ⟨e q.o, q.arg, q.ans⟩
 
 @[simp] theorem Query.map_o (e : ι → κ) (q : Query ι w) : (q.map e).o = e q.o := rfl
@@ -1137,7 +1137,7 @@ theorem Exec.query_arity {c : Stmt ι w} {s s' : State w} {τ : Transcript ι w}
     · exact ihl q hq
   | _ => intro q hq; simp at hq
 
-/-- Every recorded call is at a port the program text uses. -/
+/-- Every recorded call is at an oracle the program text uses. -/
 theorem Exec.usesOnly {c : Stmt ι w} {s s' : State w} {τ : Transcript ι w} {t : ℕ}
     {d p : ℤ} {P : ι → Prop} (h : Exec S C c s τ s' t d p) (hc : c.UsesOnly P) :
     ∀ q ∈ τ, P q.o := by
@@ -1164,7 +1164,7 @@ theorem Exec.usesOnly {c : Stmt ι w} {s s' : State w} {τ : Transcript ι w} {t
     · exact ihl hc q hq
   | _ => intro q hq; simp at hq
 
-/-! ### Renaming ports -/
+/-! ### Renaming oracles -/
 
 /-- A run against the restricted interface is, renamed, a run of the renamed program. -/
 theorem Exec.mapO {S' : OSpec κ} (e : ι → κ) {c : Stmt ι w}
@@ -1421,12 +1421,12 @@ private theorem Writes_Touches_eq_lemmas_realized : True := by
 @[simp] theorem Touches_query (o : ι) (dsts args : List Reg) (b : BufId) :
     (Stmt.query (w := w) o dsts args).Touches b ↔ False := Iff.rfl
 
-/-- Renaming ports changes no register footprint. -/
+/-- Renaming oracles changes no register footprint. -/
 @[simp] theorem Stmt.writes_mapO (e : ι → κ) (c : Stmt ι w) (r : Reg) :
     (c.mapO e).Writes r ↔ c.Writes r := by
   induction c <;> simp_all [Stmt.mapO, Stmt.Writes]
 
-/-- Renaming ports changes no buffer footprint. -/
+/-- Renaming oracles changes no buffer footprint. -/
 @[simp] theorem Stmt.touches_mapO (e : ι → κ) (c : Stmt ι w) (b : BufId) :
     (c.mapO e).Touches b ↔ c.Touches b := by
   induction c <;> simp_all [Stmt.mapO, Stmt.Touches]
@@ -1587,7 +1587,7 @@ def Stmt.staticTime (C : CostModel) : Stmt ι w → ℕ
   | .ifNZ _ t e => C.branch + max (t.staticTime C) (e.staticTime C)
   | .whileNZ .. => 0
 
-/-- Renaming ports does not change the static time. -/
+/-- Renaming oracles does not change the static time. -/
 @[simp] theorem Stmt.staticTime_mapO (C : CostModel) (e : ι → κ) (c : Stmt ι w) :
     (c.mapO e).staticTime C = c.staticTime C := by
   induction c <;> simp_all [Stmt.mapO, Stmt.staticTime]
@@ -2008,13 +2008,13 @@ theorem Exec.not_query_of_not_wellArity {o : ι} {dsts args : List Reg} {s s' : 
 
 /-! ## Deterministic implementations
 
-The executable fragment of oracle implementations: a Lean function from the call (port,
+The executable fragment of oracle implementations: a Lean function from the call (oracle,
 argument words) and a hidden state to an answer and the next hidden state, or `none` (an
 oracle abort). A fixed tape, a real hash function, a seeded sampler and an adversary
 strategy with replayed coins are all `DImpl`s. Randomized implementations and transcript
 weights live in the probability layer; this module stays measure-free. -/
 
-/-- A deterministic stateful implementation of the ports `ι`, with hidden state `σ`.
+/-- A deterministic stateful implementation of the oracles `ι`, with hidden state `σ`.
 `none` is an abort. -/
 abbrev DImpl (ι σ : Type) (w : ℕ) := ι → List (Word w) → σ → Option (List (Word w) × σ)
 
@@ -2022,7 +2022,7 @@ abbrev DImpl (ι σ : Type) (w : ℕ) := ι → List (Word w) → σ → Option 
 def DImpl.comap {σ : Type} (H : DImpl κ σ w) (e : ι → κ) : DImpl ι σ w := fun o => H (e o)
 
 /-- Two deterministic implementations side by side on paired hidden states: a call to a
-left port moves only the left state, a call to a right port only the right state. -/
+left oracle moves only the left state, a call to a right oracle only the right state. -/
 def DImpl.sum {σ ρ : Type} (H : DImpl ι σ w) (K : DImpl κ ρ w) : DImpl (ι ⊕ κ) (σ × ρ) w
   | .inl o, x, st => (H o x st.1).map fun p => (p.1, (p.2, st.2))
   | .inr o, x, st => (K o x st.2).map fun p => (p.1, (st.1, p.2))

@@ -7,7 +7,7 @@ import Caliper.Liveness
 # Replaying computations against fixed word tapes
 
 These examples are compiled by `lake build CaliperExamples`, including in CI. A tape draw is
-a call to the tape port (`Stmt.rand`), and a fixed tape is the deterministic
+a call to the tape oracle (`Stmt.rand`), and a fixed tape is the deterministic
 implementation `tapeD tape`, whose hidden state is the cursor: `run tapeSpec C
 (tapeD tape) fuel c s pos` runs `c` from cursor `pos` and returns the final cursor next
 to the final machine state, together with the transcript of draws. The tape is supplied
@@ -27,7 +27,7 @@ example : (run tapeSpec .unit (tapeD tape) 10 pair (State.init 64) 0).map
     (fun (s, pos, _, t, d, p) => (s.regs 0, s.regs 1, pos, t, d, p)) =
     some (7, 8, 2, 2, 0, 0) := rfl
 
-/-- The transcript records each draw: the tape port, no arguments, one answer word. -/
+/-- The transcript records each draw: the tape oracle, no arguments, one answer word. -/
 example : (run tapeSpec .unit (tapeD tape) 10 pair (State.init 64) 0).map
     (fun (_, _, τ, _) => τ) = some [⟨.rand, [], [7]⟩, ⟨.rand, [], [8]⟩] := rfl
 

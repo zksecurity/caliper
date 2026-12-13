@@ -10,7 +10,7 @@ monad over `S.toSpec w`, with two cut-offs that make it a finite tree:
 * `fuel` bounds the recursion depth, exactly as in the reference interpreter `run`;
 * the **clock** `B` is a time budget: every instruction is charged its price *before* it
   runs, and a step whose price exceeds the remaining budget fails. A call is priced exactly
-  `1` (owner decision D1), whatever the cost table; there is no per-port price.
+  `1` (owner decision D1), whatever the cost table; there is no per-oracle price.
 
 Failure (`OptionT`'s `none`) collects faults (ill-shaped call, out-of-range access),
 clock-out and fuel-out. Successes carry the transcript and the outcome, so
@@ -56,7 +56,7 @@ def queryArm (S : OSpec ι) (B : ℕ) (o : ι) (dsts args : List Reg) (s : State
     pure ([⟨o, args.map s.regs, a.toList⟩], s.setRegs dsts a.toList, 1, 0, 0)
   else stop S
 
-/-- The meaning of a call site: fuel, clock, port, destinations, arguments, state. -/
+/-- The meaning of a call site: fuel, clock, oracle, destinations, arguments, state. -/
 abbrev CallDen (S : OSpec ι) (κ : Type) (w : ℕ) : Type :=
   ℕ → ℕ → κ → List Reg → List Reg → State w → Den S w (Res ι w)
 

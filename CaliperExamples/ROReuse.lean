@@ -13,7 +13,7 @@ the tape and a lazily sampled random oracle, with no proof repeated:
 1. **A tape-only subroutine** `sample2` (two draws and an `xor`), proved once against the
    stateless uniform sampler `uniformImpl` for *every* cost table (`sample2_spec`).
 2. **A deterministic routine** from the library, `Caliper.Examples.swapCode` (swap `r0`
-   and `r1` through `r2`). It is ordinary Caliper code, generic in the port type, so it is
+   and `r1` through `r2`). It is ordinary Caliper code, generic in the oracle type, so it is
    used in the game world as it is: its `Triple` (`swapCode_spec`) is framed on `r3` with
    `Triple.frame_reg` (`mix_spec`) and enters the probabilistic logic through
    `ProbTriple.of_triple`.
@@ -140,13 +140,13 @@ theorem mix_spec {ι : Type} (S : OSpec ι) (C : CostModel) :
 
 /-! ## (3) The game over `TapeOp ⊕ ROIdx` -/
 
-/-- The game's port type: the tape and the random oracle side by side. -/
+/-- The game's oracle type: the tape and the random oracle side by side. -/
 abbrev G := TapeOp ⊕ ROIdx
 
 /-- The game's interface: one-word RO inputs. -/
 abbrev gameSpec : OSpec G := tapeSpec.sum (roSpec 1)
 
-/-- The swap in the game world: the library routine itself, at port type `G`. -/
+/-- The swap in the game world: the library routine itself, at oracle type `G`. -/
 def mix : Stmt G w := Caliper.Examples.swapCode
 
 /-- **The game**: sample (tape), mix (library routine), hash `r3` into `r4` (RO). -/

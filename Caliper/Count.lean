@@ -8,13 +8,13 @@ What a run's transcript says about its oracle use (design of record `docs/design
 computationally magic, so what they compute and the state they keep are not accounted. What
 is accounted is the number of calls.
 
-* **Query counts.** `queries o τ` is the number of calls to port `o` in `τ`; its
+* **Query counts.** `queries o τ` is the number of calls to oracle `o` in `τ`; its
   expectation is the transcript observable `wpT … (fun τ _ _ => queries o τ)`, which
   `wpT_seq` composes.
 * **Calls are paid for in time.** Surely, a run makes at most as many calls as its running
   time (`Exec.length_le_time`, `Exec.queries_le_time`), so a time bound bounds the expected
   number of calls (`ProbTriple.expected_length_le`) and the expected number of calls to
-  each port (`ProbTriple.expected_queries_le`): the `q_H`, `q_A` of a reduction.
+  each oracle (`ProbTriple.expected_queries_le`): the `q_H`, `q_A` of a reduction.
 -/
 
 open scoped ENNReal
@@ -25,7 +25,7 @@ variable {ι σ : Type} {w : ℕ} {S : OSpec ι} {C : CostModel}
 
 /-! ## Query counts -/
 
-/-- The number of calls to port `o` recorded in `τ`. -/
+/-- The number of calls to oracle `o` recorded in `τ`. -/
 def queries [DecidableEq ι] (o : ι) (τ : Transcript ι w) : ℕ := τ.countP fun q => q.o = o
 
 @[simp] theorem queries_nil [DecidableEq ι] (o : ι) : queries o ([] : Transcript ι w) = 0 :=
@@ -39,12 +39,12 @@ theorem queries_cons [DecidableEq ι] (o : ι) (q : Query ι w) (τ : Transcript
     queries o (τ₁ ++ τ₂) = queries o τ₁ + queries o τ₂ := by
   simp [queries]
 
-/-- Calls to one port are among all calls. -/
+/-- Calls to one oracle are among all calls. -/
 theorem queries_le_length [DecidableEq ι] (o : ι) (τ : Transcript ι w) :
     queries o τ ≤ τ.length :=
   List.countP_le_length
 
-/-- Every call is paid for: a run makes at most `time` calls to any one port. -/
+/-- Every call is paid for: a run makes at most `time` calls to any one oracle. -/
 theorem Exec.queries_le_time [DecidableEq ι] {c : Stmt ι w} {s s' : State w}
     {τ : Transcript ι w} {t : ℕ} {d p : ℤ} (h : Exec S C c s τ s' t d p) (o : ι) :
     queries o τ ≤ t :=
@@ -82,7 +82,7 @@ theorem expected_length_le {P Q : State w → σ → Prop} {c : Stmt ι w} {T : 
   (wpT_mono_support fun _ _ _ he _ => by dsimp only; exact_mod_cast he.length_le_time).trans
     (h s σ₀ hs).2
 
-/-- **Expected calls per port (G7).** `E[#calls to o] ≤ T`. -/
+/-- **Expected calls per oracle (G7).** `E[#calls to o] ≤ T`. -/
 theorem expected_queries_le [DecidableEq ι] {P Q : State w → σ → Prop} {c : Stmt ι w}
     {T : ℝ≥0∞} {D M : ℤ} (h : ProbTriple S I C P c Q T D M) {s : State w} {σ₀ : σ}
     (hs : P s σ₀) (o : ι) :

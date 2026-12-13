@@ -16,7 +16,7 @@ structure does not force it to be canonical: a lenient parser may map several wo
 one typed query, and the word-level oracle is then `q ↦ ans (h (parse q))`. Typed statements
 (`simulateQ_impl`, `decode`) are exact either way. A word-level event about input distinctness
 (two different argument words, equal answers) means a typed collision only for a canonical
-parser, `parse q = some t → q = ⟨port t, arg t⟩` (for a `Codec`, `dec v = some a → v = enc a`).
+parser, `parse q = some t → q = ⟨oracle t, arg t⟩` (for a `Codec`, `dec v = some a → v = enc a`).
 The shipped codecs (`pairCodec`, `wordCodec`, `unitCodec`, hence `compW` and `counterW`) are
 bijective, so they are canonical.
 
@@ -47,27 +47,27 @@ variable {ι κ σ : Type} {w : ℕ}
 
 /-- The word interface of a typed oracle. -/
 structure WordIface {τ : Type} (spec : OracleSpec τ) (S : OSpec ι) (w : ℕ) where
-  /-- The port a typed query goes to. -/
-  port : τ → ι
-  /-- Encode a typed query as the port's argument words. -/
-  arg : (t : τ) → Vec w (S.dom (port t))
+  /-- The oracle a typed query goes to. -/
+  oracle : τ → ι
+  /-- Encode a typed query as the oracle's argument words. -/
+  arg : (t : τ) → Vec w (S.dom (oracle t))
   /-- Parse a word query; `none` = rejected, the call aborts. Not required to be canonical
   (see the module docstring). -/
   parse : S.Q w → Option τ
-  parse_arg : ∀ t, parse ⟨port t, arg t⟩ = some t
-  port_parse : ∀ q t, parse q = some t → port t = q.1
-  /-- Encode a typed answer as the port's answer words. -/
-  ans : (t : τ) → spec.Range t → Vec w (S.cod (port t))
+  parse_arg : ∀ t, parse ⟨oracle t, arg t⟩ = some t
+  oracle_parse : ∀ q t, parse q = some t → oracle t = q.1
+  /-- Encode a typed answer as the oracle's answer words. -/
+  ans : (t : τ) → spec.Range t → Vec w (S.cod (oracle t))
   ans_injective : ∀ t, Function.Injective (ans t)
 
 namespace WordIface
 
 variable {τ : Type} {spec : OracleSpec τ} {S : OSpec ι}
 
-/-- The encoded answer, at the port the word query named. -/
+/-- The encoded answer, at the oracle the word query named. -/
 def ansAt (W : WordIface spec S w) (q : S.Q w) (t : τ) (h : W.parse q = some t)
     (a : spec.Range t) : Vec w (S.cod q.1) :=
-  (W.ans t a).congr (congrArg S.cod (W.port_parse q t h))
+  (W.ans t a).congr (congrArg S.cod (W.oracle_parse q t h))
 
 /-- **The oracle at word level**: parse, call the typed handler, encode the answer. -/
 def impl {m : Type → Type} [Monad m] (W : WordIface spec S w)
@@ -96,7 +96,7 @@ def decode (W : WordIface spec S w) {α : Type} (mx : Den S w α) : OptionT (Ora
 /-- The encoded handler answers an encoded query with the encoded typed answer. -/
 theorem impl_arg {m : Type → Type} [Monad m] (W : WordIface spec S w)
     (h : QueryImpl spec (StateT σ (OptionT m))) (t : τ) :
-    W.impl h ⟨W.port t, W.arg t⟩ = W.ans t <$> h t := by
+    W.impl h ⟨W.oracle t, W.arg t⟩ = W.ans t <$> h t := by
   unfold impl
   split
   · rename_i hq; rw [W.parse_arg] at hq; cases hq
@@ -235,17 +235,17 @@ structure Codec (α : Type) (w n : ℕ) where
 theorem Codec.enc_injective {α : Type} {n : ℕ} (K : Codec α w n) : Function.Injective K.enc :=
   fun a b h => Option.some.inj ((K.dec_enc a).symm.trans (h ▸ K.dec_enc b))
 
-/-- The one-port interface with `n` argument and `m` answer words. -/
-def onePort (n m : ℕ) : OSpec Unit := ⟨fun _ => n, fun _ => m⟩
+/-- The one-oracle interface with `n` argument and `m` answer words. -/
+def oneOracle (n m : ℕ) : OSpec Unit := ⟨fun _ => n, fun _ => m⟩
 
 /-- The word interface of a single typed oracle `A →ₒ B`, from two codecs. -/
 def WordIface.single {A B : Type} {n m : ℕ} (KA : Codec A w n) (KB : Codec B w m) :
-    WordIface (A →ₒ B) (onePort n m) w where
-  port _ := ()
+    WordIface (A →ₒ B) (oneOracle n m) w where
+  oracle _ := ()
   arg := KA.enc
   parse q := KA.dec q.2
   parse_arg := KA.dec_enc
-  port_parse _ _ _ := rfl
+  oracle_parse _ _ _ := rfl
   ans _ := KB.enc
   ans_injective _ := KB.enc_injective
 
@@ -254,7 +254,7 @@ def WordIface.single {A B : Type} {n m : ℕ} (KA : Codec A w n) (KB : Codec B w
 def WordIface.sum {τ₁ τ₂ : Type} {spec₁ : OracleSpec τ₁} {spec₂ : OracleSpec τ₂}
     {S₁ : OSpec ι} {S₂ : OSpec κ} (W₁ : WordIface spec₁ S₁ w) (W₂ : WordIface spec₂ S₂ w) :
     WordIface (spec₁ + spec₂) (S₁.sum S₂) w where
-  port := Sum.elim (Sum.inl ∘ W₁.port) (Sum.inr ∘ W₂.port)
+  oracle := Sum.elim (Sum.inl ∘ W₁.oracle) (Sum.inr ∘ W₂.oracle)
   arg
     | .inl t => W₁.arg t
     | .inr t => W₂.arg t
@@ -264,15 +264,15 @@ def WordIface.sum {τ₁ τ₂ : Type} {spec₁ : OracleSpec τ₁} {spec₂ : O
   parse_arg
     | .inl t => by simp [W₁.parse_arg]
     | .inr t => by simp [W₂.parse_arg]
-  port_parse
+  oracle_parse
     | ⟨.inl o, x⟩, t, h => by
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨t₁, h₁, rfl⟩ := h
-      simpa using W₁.port_parse _ _ h₁
+      simpa using W₁.oracle_parse _ _ h₁
     | ⟨.inr o, x⟩, t, h => by
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨t₂, h₂, rfl⟩ := h
-      simpa using W₂.port_parse _ _ h₂
+      simpa using W₂.oracle_parse _ _ h₂
   ans
     | .inl t => W₁.ans t
     | .inr t => W₂.ans t

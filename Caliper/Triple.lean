@@ -13,7 +13,7 @@ transcript existing, the result satisfies `Q`, and
 * peak live-memory growth `p ≤ M`.
 
 The empty transcript makes the interface irrelevant (`Triple.respec`), so deterministic
-library code is written and specified generically in the port type `ι` and used
+library code is written and specified generically in the oracle type `ι` and used
 unchanged in every oracle world, with no renaming (`Triple.mapO` covers code that was
 renamed anyway). Code that calls oracles is specified by `TripleD S C H`, against a
 deterministic stateful implementation `H` (a fixed tape `tapeD tape`, a real hash, an
@@ -67,7 +67,7 @@ theorem respec {P Q : State w → Prop} {c : Stmt ι w} {T : ℕ} {D M : ℤ}
   obtain ⟨s', t, d, p, he, hq, ht, hd, hp⟩ := h s hs
   exact ⟨s', t, d, p, he.respec rfl S', hq, ht, hd, hp⟩
 
-/-- Reuse a triple after renaming the ports, in any interface. -/
+/-- Reuse a triple after renaming the oracles, in any interface. -/
 theorem mapO {P Q : State w → Prop} {c : Stmt ι w} {T : ℕ} {D M : ℤ}
     (h : Triple S C P c Q T D M) (e : ι → κ) (S' : OSpec κ) :
     Triple S' C P (c.mapO e) Q T D M := by
@@ -771,7 +771,7 @@ theorem frame_buf {P Q : State w → σ → Prop} {c : Stmt ι w} {T : ℕ} {D M
     (he.frame_buf ht).trans hb
 
 /-- Reuse a triple proved against a restricted interface and implementation after renaming
-the ports into a bigger world. -/
+the oracles into a bigger world. -/
 theorem mapO {S' : OSpec κ} {H' : DImpl κ σ w} {P Q : State w → σ → Prop} {c : Stmt ι w}
     {T : ℕ} {D M : ℤ} (e : ι → κ)
     (h : TripleD (S'.comap e) C (H'.comap e) P c Q T D M) :

@@ -39,7 +39,7 @@ deriving Repr
 ```
 
 These are source excerpts from namespace `Caliper`.
-`Build ι w α` returns an ordinary Lean value of type `α` together with updated builder state; `ι` is the port type of the emitted code (`Build.query` emits an oracle call, `Build.rand` a tape draw).
+`Build ι w α` returns an ordinary Lean value of type `α` together with updated builder state; `ι` is the oracle type of the emitted code (`Build.query` emits an oracle call, `Build.rand` a tape draw).
 `Buf w` wraps a buffer name; it contains neither a pointer nor runtime data.
 
 ## Ergonomics
@@ -56,7 +56,7 @@ Subroutine *specs* are ordinary Lean theorems about the generated code (`SumBuf.
 Consider summing a buffer.
 We allocate names for the accumulator, index, and length, then emit a loop.
 This is `sumB` from [Examples.lean](../Caliper/Examples.lean), with imports and a separate namespace so the block can be checked on its own.
-It calls no oracle, so it is generic in the port type `ι`:
+It calls no oracle, so it is generic in the oracle type `ι`:
 
 ```lean
 import Caliper.Builder
@@ -81,7 +81,7 @@ end Documentation
 ```
 
 Generated programs are inspectable through the pretty-printer (`Stmt.render`, `Render.lean`), which prints the machine's assembly dialect: memory instructions carry the `mem.` qualifier, since Lean identifiers cannot contain dots, and `whileNZ` prints as a `loop { … }` whose guard ends in `bifz r<c>` (break-if-zero on the verdict register).
-An oracle call prints answer registers first, then the port and its argument registers, e.g. `r4, r5 ← H(r0, r1)`; ports print through a supplied printer (`Stmt.renderWith`) or their `ToString` instance, so a tape draw prints as `r7 ← rand()`.
+An oracle call prints answer registers first, then the oracle and its argument registers, e.g. `r4, r5 ← H(r0, r1)`; oracles print through a supplied printer (`Stmt.renderWith`) or their `ToString` instance, so a tape draw prints as `r7 ← rand()`.
 The hand-written buffer-summing program `SumBuf.code` renders as follows, pinned in `Examples.lean` by `#guard_msgs`; the builder version `sumB` emits exactly this program:
 
 ```text
@@ -105,8 +105,8 @@ The core stays generic in the word size `w`, but for practical use `w = 64`, the
 Import `Caliper.W64` and write against `Caliper64`; because the abbreviations are reducible, every generic theorem and proof rule applies definitionally.
 Names that infer `w` from their arguments (the `Build` combinators, the `Triple` rules, `CostModel`, `Reg`, `BufId`, `OSpec`, `tapeSpec`) are used from `Caliper` unchanged.
 
-Statements are oracle-parametric: `Stmt ι` calls the ports `ι`.
-The port type defaults to the tape world `TapeOp`, so a bare `Stmt` is a program whose only oracle is the tape port `rand`.
+Statements are oracle-parametric: `Stmt ι` calls the oracles `ι`.
+The oracle type defaults to the tape world `TapeOp`, so a bare `Stmt` is a program whose only oracle is the tape oracle `rand`.
 Code that calls no oracle, or is generic in its oracles, is written at `Stmt ι` for a variable `ι`; a draw `Stmt.rand d` works at any `ι` with `[HasTape ι]`.
 
 For example, these definitions in namespace `Caliper64` simply fix the word width:
@@ -124,7 +124,7 @@ The full list is in [W64.lean](../Caliper/W64.lean).
 ## A Program and Its Proof
 
 We can see the entire pipeline on $3 + 4$: build the program, identify its instructions, prove its result and cost, and check the reference interpreter.
-The program calls no oracle, so it is written at every port type `ι`, its `Triple` holds against every interface `S`, and the interpreter runs it in the oracle-free world (`OSpec.empty`, `DImpl.abort`).
+The program calls no oracle, so it is written at every oracle type `ι`, its `Triple` holds against every interface `S`, and the interpreter runs it in the oracle-free world (`OSpec.empty`, `DImpl.abort`).
 The last three declarations use the default tape world: `coin` draws a word and keeps its low bit, the draw rule `ProbTriple.rand` gives a draw time 1 under the uniform law, and the fixed tape `i ↦ i + 5` replays `coin` deterministically, advancing the cursor once.
 The following runnable example is the demo at the end of [W64.lean](../Caliper/W64.lean), with the file's `open` line, in its own namespace:
 

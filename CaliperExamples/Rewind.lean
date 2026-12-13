@@ -6,14 +6,14 @@ import Caliper.Uniform
 
 Owner decision D3 end to end (design of record `docs/design/linking.md` §5–§6). The
 adversary is **arbitrary Caliper code** `A : Stmt AdvIdx w`, a parameter of every theorem
-here. It calls two ports: `coin` (its random tape) and `hash` (`k` argument words, one
+here. It calls two oracles: `coin` (its random tape) and `hash` (`k` argument words, one
 answer word). Nothing is known about `A` except its contract `Stmt.AdvContract`
 (worst-case time `TA`, net `DA`, peak `MA` over every answer, and almost-sure termination
 with postcondition `Q` against every lossless oracle), the decidable static discipline
 (`Avoids` the extractor's footprint, `WellArity`), and that its pre- and postconditions read
 only its own region.
 
-**The hash port is a fresh-answer port, not a random oracle.** Its ideal world `advIdeal`
+**The hash oracle is a fresh-answer oracle, not a random oracle.** Its ideal world `advIdeal`
 is stateless: every hash answer is a fresh uniform word, whatever the argument, so a
 repeated query is not answered consistently. This is the answer sequence of the *general
 forking lemma* (the adversary's answers `h₁, …, h_q` are independent and uniform), not a
@@ -55,7 +55,7 @@ Proved here, all parametric in `A`:
 
 * **`logH_implements`, `replayH_implements`**: the two handlers implement the abstract
   oracles `logIdeal TA` (fresh uniform answers with an answer log of at most `TA` answers
-  per port, `Impl.record`) and `replayImpl` (the Lean mirror of the replay logic), through the
+  per oracle, `Impl.record`) and `replayImpl` (the Lean mirror of the replay logic), through the
   views `logView` (the first `fill` entries of each log) and `replayView` of the log buffers,
   fill registers and cursors.
 * **`forkE_bound`**: worst-case time `forkTime C nR nB TA`, i.e. setup,
@@ -104,7 +104,7 @@ variable {w : ℕ}
 
 /-! ## The adversary's interface and its ideal oracle -/
 
-/-- The forking adversary's ports: its coins and a fresh-answer hash port. -/
+/-- The forking adversary's oracles: its coins and a fresh-answer hash oracle. -/
 inductive AdvIdx where
   | coin
   | hash
@@ -192,7 +192,7 @@ theorem take_set_succ {α : Type} (l : List α) {n : ℕ} (v : α) (h : n < l.le
 
 /-! ## The logging handler (first run) -/
 
-/-- The log buffer of each port. -/
+/-- The log buffer of each oracle. -/
 def logBuf (nB : ℕ) : AdvIdx → BufId
   | .coin => nB
   | .hash => nB + 1
@@ -203,7 +203,7 @@ theorem logBuf_ne {nB : ℕ} {k k' : AdvIdx} (h : k' ≠ k) : logBuf nB k' ≠ l
 theorem logBuf_ge (nB : ℕ) (k : AdvIdx) : nB ≤ logBuf nB k := by
   cases k <;> simp [logBuf]
 
-/-- The fill register of each port's log: the number of answers logged so far. -/
+/-- The fill register of each oracle's log: the number of answers logged so far. -/
 def fillReg (nR : ℕ) : AdvIdx → ℕ
   | .coin => nR + 3
   | .hash => nR + 5
@@ -215,7 +215,7 @@ theorem fillReg_cases (nR : ℕ) (k : AdvIdx) : fillReg nR k = nR + 3 ∨ fillRe
   cases k <;> simp [fillReg]
 
 /-- **First run: log.** Each coin and each hash answer is a fresh tape word, stored into the
-port's log at its fill index, which then advances. The store faults exactly when the log is
+oracle's log at its fill index, which then advances. The store faults exactly when the log is
 full (the fill index has reached the log's length `TA`). -/
 def logH (nR nB : ℕ) : Handler TapeOp AdvIdx w := fun k dsts _ =>
   Stmt.rand (dsts.headD 0) ;; .memStore (logBuf nB k) (fillReg nR k) (dsts.headD 0) ;;
@@ -241,7 +241,7 @@ theorem logView_setBuf (nR nB : ℕ) (s : State w) (k : AdvIdx) (a : Array (Word
     simp only [logView, regs_setBuf]
     rw [bufs_setBuf_ne _ _ (logBuf_ne h)]
 
-/-- Run 1's abstract oracle: fresh answers, logged per port, at most `TA` per port. -/
+/-- Run 1's abstract oracle: fresh answers, logged per oracle, at most `TA` per oracle. -/
 noncomputable abbrev logIdeal (TA : ℕ) : Impl AdvIdx (Unit × (AdvIdx → List (List (Word w)))) w :=
   (advIdeal (w := w)).record (fun _ => TA)
 
@@ -385,7 +385,7 @@ theorem logH_fill {C : CostModel} {nR nB : ℕ} {o : AdvIdx} {d : ℕ} {args : L
         simp only [regs_setReg_self, regs_setBuf, BinOp.eval]
         rw [hfr _ (by omega), hfr _ (by omega)]
 
-/-- The step of run 1's ghost: the port's log had room, and the answer was appended. -/
+/-- The step of run 1's ghost: the oracle's log had room, and the answer was appended. -/
 def logStep (TA : ℕ) (st : Unit × (AdvIdx → List (List (Word w)))) (q : Query AdvIdx w)
     (st' : Unit × (AdvIdx → List (List (Word w)))) : Prop :=
   (st.2 q.o).length < TA ∧ st'.2 = Function.update st.2 q.o (st.2 q.o ++ [q.ans])
@@ -986,7 +986,7 @@ runs), peak `2·TA + max MA 0 + max DA 0`.
 
 It assumes nothing on `TA`, and is informative only for `TA < 2 ^ w`. The log length is the
 word `BitVec.ofNat w TA`, so for `TA ≥ 2 ^ w` the logs have length `TA % 2 ^ w`, the
-extractor faults once a port makes more calls than that (even for an adversary meeting its
+extractor faults once an oracle makes more calls than that (even for an adversary meeting its
 contract), and the bound covers only the runs that still terminate. `forkE_spec` and
 `forkE_dist` assume `TA + 1 < 2 ^ w`, where every run of a contract-meeting adversary
 terminates. -/
@@ -1108,7 +1108,7 @@ theorem ansLog_take_succ {τ : Transcript AdvIdx w} {i : ℕ} (hi : i < τ.lengt
     ansLog (τ.take (i + 1)) k = ansLog (τ.take i) k ++ ansLog [τ[i]] k := by
   rw [List.take_succ_eq_append_getElem hi, ansLog_append]
 
-/-- Position `i` of a transcript, seen from its port's log. -/
+/-- Position `i` of a transcript, seen from its oracle's log. -/
 theorem ansLog_at {τ : Transcript AdvIdx w} {i : ℕ} (hi : i < τ.length) (k : AdvIdx)
     (hk : τ[i].o = k) :
     ansLog τ k = ansLog (τ.take i) k ++ τ[i].ans :: ansLog (τ.drop (i + 1)) k := by
@@ -1478,7 +1478,7 @@ theorem wpT_bin {ι σ : Type} {S : OSpec ι} {C : CostModel} {I : Impl ι σ w}
       f [] (s.setReg d (op.eval (s.regs a) (s.regs b)), C.bin op, 0, 0) σ₀ :=
   wpT_of_exec_nil (r := (_, _, _, _)) .bin f
 
-/-- One call of run 1's oracle: a fresh uniform word, logged, while the port's log has
+/-- One call of run 1's oracle: a fresh uniform word, logged, while the oracle's log has
 room. -/
 theorem logIdeal_callExp (TA k : ℕ) (o : AdvIdx) (x : List (Word w))
     (L : AdvIdx → List (List (Word w)))

@@ -7,20 +7,20 @@ import VCVio.CryptoFoundations.SeededFork
 
 Caliper's rewinding extractor `forkE` (`CaliperExamples/Rewind.lean`) is Caliper code over the tape
 that runs arbitrary adversary code `A` twice: logged, then replayed. In the replay the fork
-port's last logged answer (the fork point) and every later fork-port answer are fresh; every
-other port, the coins included, replays its log by position while it lasts, then goes fresh.
+oracle's last logged answer (the fork point) and every later fork-oracle answer are fresh; every
+other oracle, the coins included, replays its log by position while it lasts, then goes fresh.
 Its law (`forkE_dist`, proved in
 Caliper) is a **two-stage experiment**: `A` against a fresh oracle with an answer log
 (`Impl.record`), then `A` again against a replaying oracle started from that log. VCVio's
 forking lemma is about `seededFork main qb js i cf` of an adversary `main : OracleComp spec α`.
 
-This module states the bridge precisely, for any interface whose ports take no argument words
-and answer one word (`OneWordPorts`; the adversary interface `advSpec 0` of the example is one):
+This module states the bridge precisely, for any interface whose oracles take no argument words
+and answer one word (`OneWordOracles`; the adversary interface `advSpec 0` of the example is one):
 
 * VCVio's seeds and per-index budgets are per input point, so a fork "at the last query of a
-  port" is a fork at one VCVio index only when the port takes no argument words. This is the
+  oracle" is a fork at one VCVio index only when the oracle takes no argument words. This is the
   relay pattern of VCVio's own Fiat–Shamir fork (`Unit →ₒ Chal`); a Caliper adversary meets it
-  by routing its forked oracle through a zero-argument port;
+  by routing its forked oracle through a zero-argument oracle;
 * `seededForkRaw` is `seededFork` without its filters (the first run picks a fork point; the
   fresh answer differs from the old one; the second run picks the same fork point), returning
   both runs. `wp_seededFork_le_seededForkRaw` (proved): for every nonnegative observable, the
@@ -29,10 +29,10 @@ and answer one word (`OneWordPorts`; the adversary interface `advSpec 0` of the 
   classifier rejects failed runs (see `ForkAdequacy`);
 * `ForkAdequacy` (**a named proposition, not proved**; see its docstring): the two-stage
   Caliper experiment equals the `𝒟`-expectation of the raw seeded fork of the adversary's
-  clocked denotation, at the fork point "last query to the fork port". It is stated as a `Prop`
+  clocked denotation, at the fork point "last query to the fork oracle". It is stated as a `Prop`
   so that no bridge theorem rests on it unproved.
 
-Instantiated at the example's interface (`advSpec 0`, fork port `hash`), the left-hand side is
+Instantiated at the example's interface (`advSpec 0`, fork oracle `hash`), the left-hand side is
 the right-hand side of `CaliperExamples.Rewind.forkE_dist` (with `replayAt .hash` for the
 example's `replayImpl`), so `forkE_dist` and a proof of `ForkAdequacy` together would relate
 the Caliper extractor to VCVio's seeded fork. The instantiation is not formalized here; it waits
@@ -75,13 +75,13 @@ adversary's denotation against an ideal fresh-answer oracle (`advIdeal`). -/
 
 /-! ## The two-stage Caliper experiment -/
 
-/-- Every port takes no argument words and answers one word. -/
-def OneWordPorts (S : OSpec ι) : Prop := ∀ o, S.dom o = 0 ∧ S.cod o = 1
+/-- Every oracle takes no argument words and answers one word. -/
+def OneWordOracles (S : OSpec ι) : Prop := ∀ o, S.dom o = 0 ∧ S.cod o = 1
 
-/-- Fresh uniform one-word answers on every port (the example's `advIdeal`). -/
+/-- Fresh uniform one-word answers on every oracle (the example's `advIdeal`). -/
 noncomputable def freshImpl : Impl ι Unit w := fun _ _ _ => (uniformPMF w).map fun v => some ([v], ())
 
-/-- The replaying oracle's state: per port, the logged answers and a cursor. -/
+/-- The replaying oracle's state: per oracle, the logged answers and a cursor. -/
 structure ReplayLog (ι : Type) (w : ℕ) where
   log : ι → List (Word w)
   cur : ι → ℕ
@@ -90,9 +90,9 @@ structure ReplayLog (ι : Type) (w : ℕ) where
 def ReplayLog.ofLog (L : ι → List (List (Word w))) : ReplayLog ι w :=
   ⟨fun o => (L o).map (·.headD 0), fun _ => 0⟩
 
-/-- **The replaying oracle** forking at port `fp`: every port replays its log while it lasts,
+/-- **The replaying oracle** forking at oracle `fp`: every oracle replays its log while it lasts,
 except that `fp` stops one short (the last logged answer of `fp`, the fork point, and every
-later `fp` answer are fresh); once a port goes fresh it stays fresh (the example's
+later `fp` answer are fresh); once an oracle goes fresh it stays fresh (the example's
 `replayImpl` at `fp = hash`). -/
 noncomputable def replayAt [DecidableEq ι] (fp : ι) : Impl ι (ReplayLog ι w) w := fun o _ st =>
   let lim := if o = fp then (st.log o).length - 1 else (st.log o).length
@@ -120,15 +120,15 @@ noncomputable instance instUniformForkSpec (S : OSpec ι) : UniformAnswerMeasure
 example (S : OSpec ι) : ∀ t, SampleableType ((forkSpec S w).Range t) := inferInstance
 example (S : OSpec ι) : ∀ t, DecidableEq ((forkSpec S w).Range t) := inferInstance
 
-/-- A zero-argument port as a VCVio index. -/
-def portQ (S : OSpec ι) (hS : OneWordPorts S) (o : ι) : S.Q w := ⟨o, ⟨[], (hS o).1.symm⟩⟩
+/-- A zero-argument oracle as a VCVio index. -/
+def oracleQ (S : OSpec ι) (hS : OneWordOracles S) (o : ι) : S.Q w := ⟨o, ⟨[], (hS o).1.symm⟩⟩
 
 /-- **The adversary as a VCVio adversary**: its clocked denotation, lifted to the fork spec. -/
 def advMain (S : OSpec ι) (C : CostModel) (n B : ℕ) (A : Stmt ι w) (s : State w) :
     OracleComp (forkSpec S w) (Option (Res ι w)) :=
   liftComp (denote S C n B A s).run (forkSpec S w)
 
-/-- The fork point: the last query to the fork port `fp` of the first run. -/
+/-- The fork point: the last query to the fork oracle `fp` of the first run. -/
 def lastAt [DecidableEq ι] (fp : ι) : Option (Res ι w) → ℕ
   | some (τ, _) => queries fp τ - 1
   | none => 0
@@ -194,18 +194,18 @@ def forkObs (f : Outcome w → Outcome w → ℝ≥0∞) : Option (Res ι w) × 
   | _ => 0
 
 /-- The side conditions of `ForkAdequacy`: a priced branch, every terminating run of `A`
-within time `TA`, and `js` listing every port once. -/
+within time `TA`, and `js` listing every oracle once. -/
 def ForkAdequacy.Hyps (S : OSpec ι) (C : CostModel) (A : Stmt ι w) (s : State w) (TA : ℕ)
     (js : List ι) : Prop :=
   1 ≤ C.branch ∧ (∀ τ s' t d p, Exec S C A s τ s' t d p → t ≤ TA) ∧ (∀ o, o ∈ js) ∧ js.Nodup
 
 /-- **Fork adequacy, as a named proposition (not proved).** For adversary code `A` over an
-interface whose ports take no argument words and answer one word, under `ForkAdequacy.Hyps`
-(every terminating run takes time at most `TA`, a priced branch, `js` lists every port once), the
+interface whose oracles take no argument words and answer one word, under `ForkAdequacy.Hyps`
+(every terminating run takes time at most `TA`, a priced branch, `js` lists every oracle once), the
 two-stage Caliper experiment (run `A` against fresh answers with a
-log of at most `TA` answers per port, then run `A` again from the same start against the replaying oracle forking
+log of at most `TA` answers per oracle, then run `A` again from the same start against the replaying oracle forking
 at `fp`) has exactly the `𝒟`-expectation of VCVio's unfiltered seeded fork of `A`'s clocked
-denotation, with budget `TA` per index on all ports `js`, forking index `fp` at the last `fp`
+denotation, with budget `TA` per index on all oracles `js`, forking index `fp` at the last `fp`
 query of the first run.
 
 The result space is discrete (`DiscreteMeasurableSpace`): on a coarser σ-algebra the lower
@@ -223,7 +223,7 @@ Plan for a proof:
    only on two successes, `forkObs` is `0` otherwise), so the plan never needs the recorder's
    abort branch to have mass zero. On a terminating transcript, `Exec.length_le_time` and the
    time bound of `Hyps`
-   keep every per-port count within `TA`, so `wpT_record` replaces the recorder by `freshImpl`
+   keep every per-oracle count within `TA`, so `wpT_record` replaces the recorder by `freshImpl`
    and its log by the transcript's answers there.
 2. `adequacy_fuel` (proved) turns each stage, restricted to runs with time `≤ TA`, into the law
    of the clocked denotation under `simulateQ`.
@@ -232,8 +232,8 @@ Plan for a proof:
    law of `main`); on a successful run the consumed prefix is the answer log.
 4. Seeded second run: the seed truncated at `lastAt fp` with a fresh `u` answers the first
    `len - 1` queries of `fp` from the log and the rest freshly (`replayAt`'s `fp` branch). The
-   other ports' seed beyond the consumed prefix is independent of the first run, hence equal in
-   law to `replayAt`'s fresh answers after the log. Under adaptive port selection this
+   other oracles' seed beyond the consumed prefix is independent of the first run, hence equal in
+   law to `replayAt`'s fresh answers after the log. Under adaptive oracle selection this
    conditional freshness is the substantive obligation.
 5. Combine by Fubini over the seed (`tsum` reindexing through `evalDist_eq_toPMF`).
 
@@ -250,14 +250,14 @@ With `forkObs 1` that chain lower-bounds only the probability that both stages s
 observable sees final outcomes, not transcripts, so a bound that carries forking information
 (the fresh fork answer differs from the old one, both runs fork at the same index) needs an
 observable `f` with: on the support of `seededFork`, acceptance implies `forkObs f = 1`. That
-requires the adversary to record the fork-port answer it received in its final state (the relay
+requires the adversary to record the fork-oracle answer it received in its final state (the relay
 pattern), and a per-adversary lemma tying the recorded value to the seed.
 
-**Scope.** Zero-argument, one-word ports only: VCVio's seeds and budgets are per input point,
-so a fork at "the last query of a port" is a fork at one VCVio index only for such ports. The
+**Scope.** Zero-argument, one-word oracles only: VCVio's seeds and budgets are per input point,
+so a fork at "the last query of an oracle" is a fork at one VCVio index only for such oracles. The
 example's `advSpec 0` qualifies. Its `toyA` (`CaliperExamples/Rewind.lean`) hashes a register,
 so it runs at `advSpec 1` and is outside this statement. -/
-def ForkAdequacy [DecidableEq ι] (S : OSpec ι) (hS : OneWordPorts S) (C : CostModel)
+def ForkAdequacy [DecidableEq ι] (S : OSpec ι) (hS : OneWordOracles S) (C : CostModel)
     (A : Stmt ι w) (s : State w) (TA : ℕ) (fp : ι) (js : List ι)
     (f : Outcome w → Outcome w → ℝ≥0∞)
     [MeasurableSpace (Option (Res ι w) × Option (Res ι w))]
@@ -266,7 +266,7 @@ def ForkAdequacy [DecidableEq ι] (S : OSpec ι) (hS : OneWordPorts S) (C : Cost
     wp S (freshImpl.record (fun _ => TA)) C A s ((), fun _ => []) (fun r₁ L =>
         wp S (replayAt fp) C A s (ReplayLog.ofLog L.2) (fun r₂ _ => f r₁ r₂)) =
       ∫⁻ z, forkObs f z ∂𝒟[seededForkRaw (advMain S C n TA A s) (fun _ => TA)
-        (js.map fun o => .inr (portQ S hS o)) (.inr (portQ S hS fp)) (lastAt fp)]
+        (js.map fun o => .inr (oracleQ S hS o)) (.inr (oracleQ S hS fp)) (lastAt fp)]
 
 
 end CaliperVCVio

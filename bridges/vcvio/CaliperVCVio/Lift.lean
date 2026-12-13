@@ -3,7 +3,7 @@ import CaliperVCVio.Word
 /-!
 # Lifting: `Embed` and `Stmt.mapO` vs `SubSpec` and `liftComp`
 
-* **Port part.** Restricting an interface along a port map is a *lawful* VCVio `SubSpec` with
+* **Oracle part.** Restricting an interface along an oracle map is a *lawful* VCVio `SubSpec` with
   identity answers (`comapSubSpec`, `comapLawfulSubSpec`); the summands of a sum interface are
   `SubSpec`s (`inlSubSpec`, `inrSubSpec`). `Stmt.mapO` is `liftComp` (`denote_mapO`).
   VCVio's `SubSpec` is strictly more general (answer translation); in Caliper that generality is
@@ -25,7 +25,7 @@ variable {ι κ σ ρ : Type} {w : ℕ}
 
 /-! ## Interfaces as sub-specs -/
 
-/-- Restriction of an interface along a port map is a VCVio `SubSpec`: forward on the port,
+/-- Restriction of an interface along an oracle map is a VCVio `SubSpec`: forward on the oracle,
 identity on the words (arity is preserved by `comap`, definitionally). -/
 @[reducible] def comapSubSpec (S' : OSpec κ) (e : ι → κ) :
     (S'.comap e).toSpec w ⊂ₒ S'.toSpec w where
@@ -61,7 +61,7 @@ instance inrLawfulSubSpec (S₁ : OSpec ι) (S₂ : OSpec κ) :
 theorem toQueryImpl_comap (S' : OSpec κ) (J : Impl κ ρ w) (e : ι → κ) (q : (S'.comap e).Q w) :
     (J.comap e).toQueryImpl (S'.comap e) q = J.toQueryImpl S' ⟨e q.1, q.2⟩ := rfl
 
-/-- The untyped port map, a `SubSpec` of raw specs. -/
+/-- The untyped oracle map, a `SubSpec` of raw specs. -/
 @[reducible] def rawSubSpec (e : ι → κ) : rawSpec ι w ⊂ₒ rawSpec κ w where
   monadLift q := ⟨(e q.input.1, q.input.2), q.cont⟩
   onQuery q := (e q.1, q.2)
@@ -76,7 +76,7 @@ noncomputable def lensImpl {τ : Type} {spec : OracleSpec τ} (get : ρ → σ) 
       (Option.map fun p => (p.1, put st p.2)) : ρ → PMF (Option (spec.Range t × ρ)))
 
 /-- **`Embed` = raw `SubSpec` + state lens.** An embedding's step law says exactly that the big
-implementation, restricted along the port map, is the small one acting through the lens. -/
+implementation, restricted along the oracle map, is the small one acting through the lens. -/
 theorem Embed.toRaw_step {S : OSpec ι} {I : Impl ι σ w} {S' : OSpec κ} {J : Impl κ ρ w}
     (E : Embed S I S' J) (o : ι) (x : List (Word w)) :
     J.toRaw (E.e o, x) = lensImpl E.get E.put I.toRaw (o, x) := by
@@ -88,7 +88,7 @@ theorem Embed.toRaw_step {S : OSpec ι} {I : Impl ι σ w} {S' : OSpec κ} {J : 
 section mapO
 variable {S' : OSpec κ} {C : CostModel} {e : ι → κ}
 
-/-- The query lift along a port map. -/
+/-- The query lift along an oracle map. -/
 def liftQ (S' : OSpec κ) (e : ι → κ) : QueryImpl ((S'.comap e).toSpec w) (OracleComp (S'.toSpec w)) :=
   fun q => liftM ((S'.toSpec w).query ⟨e q.1, q.2⟩)
 
@@ -132,7 +132,7 @@ theorem ren_stop :
 
 /-- **`Stmt.mapO` is `liftComp`.** Denoting a renamed program is lifting the denotation of the
 original along the `SubSpec` (`comapSubSpec`), with the transcript renamed alongside. The clock
-and the cost table are unchanged: a call costs `1` whatever its port. -/
+and the cost table are unchanged: a call costs `1` whatever its oracle. -/
 theorem denote_mapO (S' : OSpec κ) (C : CostModel) (e : ι → κ) :
     ∀ (n B : ℕ) (c : Stmt ι w) (s : State w),
     letI := comapSubSpec (w := w) S' e
@@ -272,9 +272,9 @@ theorem WordIface.impl_sum_inl {τ₁ τ₂ : Type} {spec₁ : OracleSpec τ₁}
     {S₁ : OSpec ι} {S₂ : OSpec κ} (W₁ : WordIface spec₁ S₁ w) (W₂ : WordIface spec₂ S₂ w)
     {σ₁ σ₂ : Type} (h₁ : QueryImpl spec₁ (StateT σ₁ (OptionT ProbComp)))
     (h₂ : QueryImpl spec₂ (StateT σ₂ (OptionT ProbComp))) (t : τ₁) :
-    sumWords (W₁.impl h₁) (W₂.impl h₂) ⟨.inl (W₁.port t), W₁.arg t⟩ =
+    sumWords (W₁.impl h₁) (W₂.impl h₂) ⟨.inl (W₁.oracle t), W₁.arg t⟩ =
       QueryImpl.parallelStateT h₁ h₂ (.inl t) >>= fun a => pure (W₁.ans t a) := by
-  show QueryImpl.parallelStateT (W₁.impl h₁) (W₂.impl h₂) (.inl ⟨W₁.port t, W₁.arg t⟩) = _
+  show QueryImpl.parallelStateT (W₁.impl h₁) (W₂.impl h₂) (.inl ⟨W₁.oracle t, W₁.arg t⟩) = _
   simp only [QueryImpl.parallelStateT]
   rw [W₁.impl_arg]
   apply StateT.ext; intro st

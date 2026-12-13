@@ -6,7 +6,7 @@
 
 `Triple S C P c Q T D M` is total correctness plus `t ≤ T` (time), `d ≤ D` (net live-memory change, signed) and `p ≤ M` (peak live-memory growth).
 It specifies the query-free behaviour of `c`: the run it exhibits has the empty transcript, so it calls no oracle and the interface `S` is irrelevant (`Triple.respec`).
-Deterministic library code is therefore specified once, generically in the port type `ι`, and used unchanged in every oracle world.
+Deterministic library code is therefore specified once, generically in the oracle type `ι`, and used unchanged in every oracle world.
 Code that calls oracles is specified against an implementation, by `TripleD` (deterministic) or `ProbTriple` (randomized); see [Oracles](07-oracles.md).
 Exhibiting the underlying `Exec` derivation also proves memory safety: out-of-range accesses have no derivation, since the `memLoad`/`memStore` rules demand an in-range proof.
 
@@ -20,7 +20,7 @@ def Triple (S : OSpec ι) (C : CostModel) (P : State w → Prop) (c : Stmt ι w)
 
 We quantify over every initial state satisfying `P`.
 The witness `s'` must satisfy `Q`, and the same execution must meet all three resource bounds.
-Here `ι` and `w` are the surrounding port-type and word-width parameters; the definitions below are excerpts from namespace `Caliper`.
+Here `ι` and `w` are the surrounding oracle-type and word-width parameters; the definitions below are excerpts from namespace `Caliper`.
 
 ## Buffer Memory
 

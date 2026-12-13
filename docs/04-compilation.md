@@ -45,18 +45,18 @@ Supporting facts, all discharged by the machine's design rather than by proof:
 
 ## Oracle Calls
 
-A call costs exactly one time unit whatever the cost table, the port, the words it moves or the implementation, and it is memory-neutral.
+A call costs exactly one time unit whatever the cost table, the oracle, the words it moves or the implementation, and it is memory-neutral.
 Oracles are computationally magic: whatever an implementation computes, and whatever state it keeps, is outside the abstract cost.
 The unit price is therefore not a claim about real work, and the `c · t` contract above says nothing about calls.
-How a call lowers depends on the oracle behind its port:
+How a call lowers depends on the oracle it calls:
 
 - A *concrete* oracle, such as a real hash (`realHash H`) or a seeded sampler, is a routine on the real machine.
   If its routine takes at most `K` machine instructions, a run of time `t` takes at most `(c + K) · t` instructions, since a run makes at most `t` calls (`Exec.length_le_time`).
   That is the same kind of implementation argument as the table, and `K` is the oracle's, not the machine's.
-- The way to charge a concrete oracle *inside* the model is linking: write the oracle as Caliper code, a handler, and substitute it for the port (`Stmt.subst`, `Stmt.link`; see [Oracles](07-oracles.md#linking-caliper-code-for-an-oracle)).
-  The linked program no longer calls that port, its handler code is counted like any code, and `ProbTriple.subst` transfers the specification with expected time `K · T` for a handler of worst-case time `K`.
+- The way to charge a concrete oracle *inside* the model is linking: write the oracle as Caliper code, a handler, and substitute it for the oracle (`Stmt.subst`, `Stmt.link`; see [Oracles](07-oracles.md#linking-caliper-code-for-an-oracle)).
+  The linked program no longer calls that oracle, its handler code is counted like any code, and `ProbTriple.subst` transfers the specification with expected time `K · T` for a handler of worst-case time `K`.
   The contract then applies to the linked program as to any other code.
-- An *ideal* oracle, such as the uniform tape `uniformImpl`, the lazily sampled random oracle `lazyRO`, a fresh-answer port or an adversary's oracle, is a mathematical object and has no lowering at all.
+- An *ideal* oracle, such as the uniform tape `uniformImpl`, the lazily sampled random oracle `lazyRO`, a fresh-answer oracle or an adversary's oracle, is a mathematical object and has no lowering at all.
   A statement proved against it is a statement about the ideal world.
   Realizing a uniform tape by an entropy source or a pseudorandom generator is outside the model, and so is the claim that the realization is close to the ideal law.
 

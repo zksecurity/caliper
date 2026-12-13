@@ -13,7 +13,7 @@ Caliper's time theorems then say how often the clock is hit: under a worst-case 
 terminating runs, never on a terminating run, so the clock-`B` law equals Caliper's `wpT`
 (`denoteLaw_eq_wpT_of_time_le`; runs that never terminate still hit the clock, with weight
 `0` on both sides), and with probability at most `T/(B+1)` under an expected-time
-`ProbTriple` (`ProbTriple.denote_success`). Per-port bounds are in `PortBounds.lean`.
+`ProbTriple` (`ProbTriple.denote_success`). Per-oracle bounds are in `OracleBounds.lean`.
 -/
 
 open OracleSpec OracleComp

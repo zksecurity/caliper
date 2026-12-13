@@ -54,8 +54,8 @@ def wordCodec : Codec (Word w) w 1 where
     | ⟨[a], _⟩ => some a
   dec_enc _ := rfl
 
-/-- The word interface of the compression oracle: one port, `2 → 1`. -/
-def compW : WordIface (CompSpec w) (onePort 2 1) w := WordIface.single pairCodec wordCodec
+/-- The word interface of the compression oracle: one oracle, `2 → 1`. -/
+def compW : WordIface (CompSpec w) (oneOracle 2 1) w := WordIface.single pairCodec wordCodec
 
 /-- **The oracle, written once: VCVio's lazy random oracle.** -/
 abbrev ro (w : ℕ) := (CompSpec w).randomOracle
@@ -64,17 +64,17 @@ abbrev ro (w : ℕ) := (CompSpec w).randomOracle
 noncomputable def roImpl : Impl Unit (CompSpec w).QueryCache w := compW.toImpl (liftOpt (ro w))
 
 /-- The pair parser is total. -/
-def pairT (q : (onePort 2 1).Q w) : Word w × Word w := (q.2.head, q.2.tail.head)
+def pairT (q : (oneOracle 2 1).Q w) : Word w × Word w := (q.2.head, q.2.tail.head)
 
-theorem compW_parse (q : (onePort 2 1).Q w) : compW.parse q = some (pairT q) := by
+theorem compW_parse (q : (oneOracle 2 1).Q w) : compW.parse q = some (pairT q) := by
   obtain ⟨_, ⟨l, hl⟩⟩ := q
   rcases l with _ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩
-  · simp [onePort] at hl
-  · simp [onePort] at hl
+  · simp [oneOracle] at hl
+  · simp [oneOracle] at hl
   · rfl
-  · simp [onePort] at hl
+  · simp [oneOracle] at hl
 
-theorem roImpl_lossless : (roImpl (w := w)).Lossless (onePort 2 1) :=
+theorem roImpl_lossless : (roImpl (w := w)).Lossless (oneOracle 2 1) :=
   compW.toImpl_liftOpt_lossless pairT compW_parse _
 
 /-! ## The program and its Caliper proof -/
@@ -87,13 +87,13 @@ theorem prog_straight : (prog (w := w)).Straight := ⟨trivial, trivial⟩
 /-- **Caliper proof**: against the random oracle, `prog` terminates almost surely in expected
 time `2` (each call costs exactly `1`), using no memory. -/
 theorem prog_spec (C : CostModel) :
-    ProbTriple (onePort 2 1) roImpl C (fun _ _ => True) (prog (w := w)) (fun _ _ => True) 2 0 0 := by
-  have h1 : ProbTriple (onePort 2 1) roImpl C (fun _ _ => True) (.query () [3] [1, 2] : Stmt Unit w)
-      (fun _ _ => True) 1 0 0 :=
+    ProbTriple (oneOracle 2 1) roImpl C (fun _ _ => True) (prog (w := w)) (fun _ _ => True) 2 0 0 := by
+  have h1 : ProbTriple (oneOracle 2 1) roImpl C (fun _ _ => True)
+      (.query () [3] [1, 2] : Stmt Unit w) (fun _ _ => True) 1 0 0 :=
     ProbTriple.query_of_lossless roImpl_lossless rfl rfl (by simp)
       (fun _ _ _ _ _ _ _ => trivial)
-  have h2 : ProbTriple (onePort 2 1) roImpl C (fun _ _ => True) (.query () [4] [1, 2] : Stmt Unit w)
-      (fun _ _ => True) 1 0 0 :=
+  have h2 : ProbTriple (oneOracle 2 1) roImpl C (fun _ _ => True)
+      (.query () [4] [1, 2] : Stmt Unit w) (fun _ _ => True) 1 0 0 :=
     ProbTriple.query_of_lossless roImpl_lossless rfl rfl (by simp)
       (fun _ _ _ _ _ _ _ => trivial)
   refine (h1.seq h2).conseq (fun _ _ h => h) (fun _ _ h => h) ?_ (by simp) (by simp)
@@ -104,8 +104,8 @@ theorem prog_spec (C : CostModel) :
 /-- **The program as a VCVio computation**, simulated by VCVio's own random oracle. -/
 def progRun (n B : ℕ) (cache : (CompSpec w).QueryCache) :
     ProbComp (Option (Option (Res Unit w) × (CompSpec w).QueryCache)) :=
-  runVCV (onePort 2 1) (compW.impl (liftOpt (ro w)))
-    (denote (onePort 2 1) CostModel.unit n B prog (State.init w)) cache
+  runVCV (oneOracle 2 1) (compW.impl (liftOpt (ro w)))
+    (denote (oneOracle 2 1) CostModel.unit n B prog (State.init w)) cache
 
 noncomputable instance instMSOut :
     MeasurableSpace (Option (Option (Res Unit w) × (CompSpec w).QueryCache)) := ⊤
@@ -157,7 +157,7 @@ theorem prog_success_markov (cache : (CompSpec w).QueryCache) (B : ℕ) {n : ℕ
 /-- **Query bound for free**: the typed VCVio adversary (the decoded denotation) makes at most
 `2` random-oracle queries on every path. -/
 theorem prog_queryBound (n : ℕ) :
-    IsTotalQueryBound (compW.decode (denote (onePort 2 1) CostModel.unit n 2 (prog (w := w))
+    IsTotalQueryBound (compW.decode (denote (oneOracle 2 1) CostModel.unit n 2 (prog (w := w))
       (State.init w))).run 2 :=
   compW.decode_denote_isTotalQueryBound CostModel.unit n 2 prog (State.init w)
 
@@ -174,12 +174,12 @@ def unitCodec : Codec Unit w 0 where
   dec _ := some ()
   dec_enc _ := rfl
 
-def counterW : WordIface (counterSpec w) (onePort 0 1) w := WordIface.single unitCodec wordCodec
+def counterW : WordIface (counterSpec w) (oneOracle 0 1) w := WordIface.single unitCodec wordCodec
 
 noncomputable def counterImpl : Impl Unit ℕ w := counterW.toImpl (liftOpt counterHandler)
 
 /-- The interface of the game: the compression RO on the left, the counter on the right. -/
-abbrev gameS : OSpec (Unit ⊕ Unit) := (onePort 2 1).sum (onePort 0 1)
+abbrev gameS : OSpec (Unit ⊕ Unit) := (oneOracle 2 1).sum (oneOracle 0 1)
 
 /-- The word interface of the game, from the two oracles' word interfaces (`WordIface.sum`):
 VCVio's `CompSpec w + counterSpec w` on Caliper's `gameS`. -/
