@@ -7,12 +7,12 @@ Reusing a specification proved against a small oracle world inside a bigger one 
 record `docs/design/oracles.md` §5, graft G4).
 
 * **Embeddings.** `Embed S I S' J` says that the world `(S, I)` is a sub-oracle of
-  `(S', J)`. It has an injective port map `e`, with matching arities (`spec`, by `rfl` for
+  `(S', J)`. It has an injective oracle map `e`, with matching arities (`spec`, by `rfl` for
   sums), and a lens `get`/`put` onto the part of `J`'s hidden state that `I` sees, with
-  the three lens laws. The step law says that a call to a port `e o` of `J` is a call to
+  the three lens laws. The step law says that a call to an oracle `e o` of `J` is a call to
   `o` of `I` on the viewed part, with the rest of `J`'s state left alone. Embeddings
   compose (`Embed.trans`). The basic ones are `refl`, the injections into a side-by-side
-  world (`inl`, `inr`), restriction along a port map (`comap`), and the empty world
+  world (`inl`, `inr`), restriction along an oracle map (`comap`), and the empty world
   (`ofEmpty`, for oracle-free code).
 * **Weights.** `Embed.trace_map`: the big implementation's weight on a renamed transcript
   is the small implementation's weight on the viewed state, pushed through `put`.
@@ -26,7 +26,7 @@ record `docs/design/oracles.md` §5, graft G4).
   state is untouched" (`Embed.Frame`). `ProbTriple.frame_inl` and `frame_inr` are the
   side-by-side cases. `ProbTripleE.lift` and `TripleD.lift` are the analogues for the
   other judgments (query-free code needs no lift: `Triple.respec`, `Triple.mapO`), and
-  `ProbTriple.mapO_iff` is exact transfer along a port renaming.
+  `ProbTriple.mapO_iff` is exact transfer along an oracle renaming.
 * **Data refinement.** `ProbTriple.abstract` changes the implementation along a state
   abstraction `π` whose pushforward is the abstract implementation, step by step. It
   covers a counting sampler versus a stateless one, or a cursor versus no cursor. As
@@ -79,17 +79,17 @@ theorem pmf_map_some_snd (p : PMF (Option (List (Word w) × σ))) (g : σ → ρ
 /-! ## Embeddings -/
 
 /-- **A sub-oracle view** (G4). The world `(S, I)` sits inside `(S', J)`:
-* `e` is an injective port map whose arities match (`spec`, `rfl` for sums);
+* `e` is an injective oracle map whose arities match (`spec`, `rfl` for sums);
 * `get`/`put` is a lawful lens onto the part of `J`'s hidden state that `I` sees;
 * the step law: a call to `e o` in `J` is a call to `o` in `I` on the viewed state, with
   the result written back by `put` and everything outside the view unchanged.
 
 Joint worlds (an adversary sharing the random oracle's table, say) are embeddings too: a
-lens onto the shared component, with the step law for the ports that act on it. -/
+lens onto the shared component, with the step law for the oracles that act on it. -/
 structure Embed (S : OSpec ι) (I : Impl ι σ w) (S' : OSpec κ) (J : Impl κ ρ w) where
-  /-- The port map. -/
+  /-- The oracle map. -/
   e : ι → κ
-  /-- Distinct small ports are distinct big ports. -/
+  /-- Distinct small oracles are distinct big oracles. -/
   inj : Function.Injective e
   /-- The interfaces agree along `e`. -/
   spec : S'.comap e = S
@@ -104,7 +104,7 @@ structure Embed (S : OSpec ι) (I : Impl ι σ w) (S' : OSpec κ) (J : Impl κ �
   step : ∀ o x st, J (e o) x st =
     (I o x (get st)).map (Option.map fun p => (p.1, put st p.2))
 
-/-- The implementation of the empty interface (no ports, trivial hidden state). -/
+/-- The implementation of the empty interface (no oracles, trivial hidden state). -/
 def Impl.empty : Impl Empty Unit w := fun o => o.elim
 
 namespace Embed
@@ -141,7 +141,7 @@ def refl (S : OSpec ι) (I : Impl ι σ w) : Embed S I S I where
       funext z; cases z <;> rfl
     simp only [id, this, PMF.map_id]
 
-/-- Restriction along an injective port map: the program sees the ports in the image of
+/-- Restriction along an injective oracle map: the program sees the oracles in the image of
 `e`, and the whole hidden state. -/
 def comap (S' : OSpec κ) (J : Impl κ ρ w) {e : ι → κ} (he : Function.Injective e) :
     Embed (S'.comap e) (J.comap e) S' J where
@@ -354,7 +354,7 @@ theorem wp_embed' (E : Embed S I S' J) (c : Stmt ι w) (s : State w) (st : ρ)
       wp S I C' c s (E.get st) (fun r a' => f r (E.put st a')) :=
   wp_embed E c s st (fun _ r st' => f r st')
 
-/-- **Exact transfer along a port renaming**: the renamed program in the big world is the
+/-- **Exact transfer along an oracle renaming**: the renamed program in the big world is the
 original against the restricted interface and implementation. -/
 theorem wpT_mapO {e : ι → κ} (he : Function.Injective e) (c : Stmt ι w) (s : State w)
     (st : ρ) (f : Transcript κ w → Outcome w → ρ → ℝ≥0∞) :
@@ -409,7 +409,7 @@ theorem ProbTriple.lift' (E : Embed S I S' J) {P Q : State w → σ → Prop} {c
   (h.lift E (R := fun _ => True) fun _ _ _ => trivial).conseq
     (fun _ _ hp => ⟨hp, trivial⟩) (fun _ _ hq => hq.1) le_rfl le_rfl le_rfl
 
-/-- **Exact transfer along a port renaming.** -/
+/-- **Exact transfer along an oracle renaming.** -/
 theorem ProbTriple.mapO_iff {I : Impl κ σ w} {e : ι → κ} (he : Function.Injective e)
     {P Q : State w → σ → Prop} {c : Stmt ι w} {T : ℝ≥0∞} {D M : ℤ} :
     ProbTriple S' I C' P (c.mapO e) Q T D M ↔

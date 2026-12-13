@@ -23,7 +23,7 @@ variable {ι κ σ : Type} {w : ℕ}
 
 open Classical in
 /-- **The replay handler**: answer the next question from the transcript, if the recorded
-call is that question and its answer has the port's length. -/
+call is that question and its answer has the oracle's length. -/
 noncomputable def replayH (S : OSpec ι) :
     QueryImpl (S.toSpec w) (StateT (Transcript ι w) Option) :=
   fun q => (fun τ => match τ with

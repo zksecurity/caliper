@@ -27,7 +27,7 @@ deterministic implementation and its Dirac embedding). Loops are in `Loop.lean`.
 
 **Oracles are computationally magic.** A call costs one time unit and nothing else: `D`
 and `M` bound the program's own buffers, and whatever an implementation keeps in its hidden
-state (an RO table, a store port) is outside the memory metric. What is accounted is the
+state (an RO table, a store oracle) is outside the memory metric. What is accounted is the
 number of calls, at most the running time (`Exec.length_le_time`; expected counts in
 `Count.lean`).
 -/
@@ -43,12 +43,12 @@ variable {ι σ : Type} {w : ℕ} {S : OSpec ι} {C : CostModel}
 /-- **Almost-sure safe termination, postcondition and memory bounds, and expected time at
 most `T`**, against the implementation `I`, from every initial machine and hidden state
 satisfying `P` (G11: the initial oracle state is quantified, so keys and functions are
-sampled through setup ports or lazily). The first conjunct is mass one on outcomes with
+sampled through setup oracles or lazily). The first conjunct is mass one on outcomes with
 `Q` and the memory bounds, so faults, divergence and oracle aborts have probability zero.
 The second bounds the expected running time; nothing is conditioned on termination.
 
 `D` and `M` bound the program's own buffers. Oracles are computationally magic: state an
-implementation keeps (an RO table, words parked in a store port) is outside the memory
+implementation keeps (an RO table, words parked in a store oracle) is outside the memory
 metric, and a call costs one time unit whatever the implementation computes. -/
 def ProbTriple (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (P : State w → σ → Prop)
     (c : Stmt ι w) (Q : State w → σ → Prop) (T : ℝ≥0∞) (D M : ℤ) : Prop :=

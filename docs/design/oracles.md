@@ -5,7 +5,7 @@
 This note is historical: it is the design of the `feat/oracles` prototype library `CaliperOracle`, kept for its rationale, and no longer describes the code.
 Four owner decisions followed it and override it where they disagree:
 
-- **D1. Every call costs exactly 1.** There is no per-port price table: no `OCost`, `OCost.comap`, `HonestFor` or `AdmissibleFor` (graft G3 is dropped), and `CostModel` has no entry for calls.
+- **D1. Every call costs exactly 1.** There is no per-oracle price table: no `OCost`, `OCost.comap`, `HonestFor` or `AdmissibleFor` (graft G3 is dropped), and `CostModel` has no entry for calls.
 - **D2. Oracles are computationally magic.** What an implementation computes and the state it keeps are not accounted; oracle memory is not measured, so there is no `Impl.SizeBounded` and no footprint lemma (graft G13 is dropped).
 - **D3. Adversaries are Caliper code.** Extractors, simulators and reductions are Caliper programs that run adversary code, answer its calls with their own code and rewind it; this is the linking layer of [the linking design](linking.md) (`Caliper/Link.lean`, `CaliperExamples/Rewind.lean`).
 - **D4. One machine.** The oracle machine replaced the tape machine in the main library: `Caliper.Stmt ι w` with `query`, no `rand` instruction, no `tapePos`, no `CostModel.rand` and no tape measure. The prototype library and its adequacy layer (graft G9) are gone.
@@ -35,16 +35,16 @@ The Kraft bound, `frame_inl`, data refinement (`abstract`), the query rule, `ifN
 | # | Graft | From | Fixes |
 |---|---|---|---|
 | G1 | `Exec` is indexed by the interface `S : OSpec ι`. The query rule requires `args.length = S.dom o`, `dsts.length = S.cod o`, `dsts.Nodup` and `ans.length = S.cod o` | A (premises), B (answer-length check) | D's confirmed R4 loophole (`D-adv.lean`: a unit-cost hash of `n` words). The answer-length gap in A |
-| G2 | Typed port index `ι` with `OSpec.sum`/`comap`, so `(S₁.sum S₂).comap Sum.inl = S₁` holds by `rfl`. No ℕ oracle names | A, C, D | B's name collision: tape and RO `hash` were both name 0 in B's own example (`B-adv.lean`) |
-| G3 | Per-port price table `OCost.query : ι → ℕ`, default 1, `Admissible` ⇒ ≥ 1, with `OCost.comap` | A, B | D/C's single global price. Lets AES, a fixed-curve op, `advNext := t_A` and `save := |snapshot|` be priced honestly |
-| G4 | Lens-based `Embed` (a SubOracle) generalizing `frame_inl` and `abstract`, composable (`trans`, `ofEmpty`), and indexed by an injective port map | B (`Embed`), D (`SubOracle` proposal) | Nested sums, joint worlds (an adversary sharing the RO), one `lift` call |
+| G2 | Typed oracle index `ι` with `OSpec.sum`/`comap`, so `(S₁.sum S₂).comap Sum.inl = S₁` holds by `rfl`. No ℕ oracle names | A, C, D | B's name collision: tape and RO `hash` were both name 0 in B's own example (`B-adv.lean`) |
+| G3 | Per-oracle price table `OCost.query : ι → ℕ`, default 1, `Admissible` ⇒ ≥ 1, with `OCost.comap` | A, B | D/C's single global price. Lets AES, a fixed-curve op, `advNext := t_A` and `save := |snapshot|` be priced honestly |
+| G4 | Lens-based `Embed` (a SubOracle) generalizing `frame_inl` and `abstract`, composable (`trans`, `ofEmpty`), and indexed by an injective oracle map | B (`Embed`), D (`SubOracle` proposal) | Nested sums, joint worlds (an adversary sharing the RO), one `lift` call |
 | G5 | Loop rule = Park induction on a finite potential, with `1 ≤ C.branch`. A.s. termination is *derived*, as in B's `whileNZ_ast` plan, on top of D's `wp` | B, A (`ProbTripleE`), C (ert) | D's "Park bounds only time", and D's constant-`q` geometric rule, which cannot express a state-dependent success probability ε(snapshot) |
 | G6 | State-dependent pre-expectation triple `ProbTripleE` (T, G : `State → σ → ℝ≥0∞`) | A, B (`ProbTripleV`) | Extractors whose cost depends on the adversary or RO state |
 | G7 | Transcript-observable `wpT` (observable may read τ) | D (proposal), cryptographic judge | Per-oracle query counts q_H, q_A; footprint bounds |
 | G8 | `Option`-valued implementations: `none` = oracle abort, which is missing mass, like a fault | B | Non-lossless adversaries; an exhausted ideal cipher. C's "handlers must be total" |
 | G9 | Adequacy-first, additive migration. Fixed-tape adequacy by induction, both directions; old deterministic code imported with `Triple.of_legacy`; then `ProbTriple.of_legacy` into an *exact* cursor-carrying tape | A (adequacy_fwd/bwd, of_legacy), B (fuel-exact fixed tape) | Existing results flow in before the measure-theoretic bridge is done |
 | G10 | Implementations are pure PMF-valued functions. No generic monad inside the logic; `wp_withCostModel` is proved for *this* semantics | C (lesson), B (`den_withCostModel`) | C's false time-unobservability claim (it fails for `ContT`/`IO` handlers) |
-| G11 | Convention: `ProbTriple` quantifies over the initial oracle state, so keys and functions are sampled through setup ports or lazily. Eager presentations get a separate initial-distribution judgment `ProbTripleInit μ₀` | A (eager-RO counterexample) | D's overclaim that `abstract` covers eager vs lazy RO. It does not; the corrected statement is in §9 |
+| G11 | Convention: `ProbTriple` quantifies over the initial oracle state, so keys and functions are sampled through setup oracles or lazily. Eager presentations get a separate initial-distribution judgment `ProbTripleInit μ₀` | A (eager-RO counterexample) | D's overclaim that `abstract` covers eager vs lazy RO. It does not; the corrected statement is in §9 |
 | G12 | Relay pattern for adversary RO queries, plus a forkable lazy RO (`snap`/`restore` of the table) | cryptographic judge | Forking with fresh answers after the fork; no hand-built joint world |
 | G13 | Oracle memory: `Impl.SizeBounded size growth` with a footprint lemma, plus lowering-contract rows (K_o instructions, M_o words) | A, B, D | Free-RAM oracles are *measurable*, not silently free |
 
@@ -99,7 +99,7 @@ def Stmt.Touches : Stmt ι w → BufId → Prop                -- | .query .., _
 def Stmt.Straight / LoopFree / AllocFree / memBound         -- query is straight-line, alloc-free
 def Stmt.staticTime (C : OCost ι) : Stmt ι w → ℕ           -- | .query o .. => C.query o
 
-/-- The tape port. -/
+/-- The tape oracle. -/
 inductive TapeOp | rand deriving DecidableEq, Repr
 def tapeSpec : OSpec TapeOp := ⟨fun _ => 0, fun _ => 1⟩
 class HasTape (ι : Type) where tape : ι                    -- generic library code, no mapO needed
@@ -114,14 +114,14 @@ structure OCost.Admissible (C : OCost ι) : Prop where
 def OCost.comap (C : OCost κ) (e : ι → κ) : OCost ι := { C with query := C.query ∘ e }
 def OCost.unit : OCost ι := {}
 def OCost.ofCost (C : CostModel) : OCost TapeOp := { C with query := fun _ => C.rand }
-/-- Calibration honesty for large ports: marshalling is paid for. -/
+/-- Calibration honesty for large oracles: marshalling is paid for. -/
 def OCost.HonestFor (C : OCost ι) (S : OSpec ι) (k : ℕ) : Prop := ∀ o, S.dom o + S.cod o ≤ k * C.query o
 ```
 
 Notes:
-- **Names are syntax.** Oracle ports are values of `ι` in the program text, exactly like registers and buffer names. `UsesOnly`, `WellArity`, `Writes` and `Touches` are decidable and structural. Liveness treats a query as reading `args` and writing `dsts`.
+- **Names are syntax.** Oracles are values of `ι` in the program text, exactly like registers and buffer names. `UsesOnly`, `WellArity`, `Writes` and `Touches` are decidable and structural. Liveness treats a query as reading `args` and writing `dsts`.
 - `CostModel.rand` becomes vestigial inside `OCost` during the prototype, and is removed in Phase 2 (§11). The old price survives through `OCost.ofCost`.
-- `OCost` is a separate table per port. A subroutine is normally proved for **every** `C` (Caliper's convention already), with a bound written in terms of `C.query o`. At the lift, `C.comap e` reprices it definitionally: `(C.comap Sum.inl).query o = C.query (.inl o)` by `rfl`.
+- `OCost` is a separate table per oracle. A subroutine is normally proved for **every** `C` (Caliper's convention already), with a bound written in terms of `C.query o`. At the lift, `C.comap e` reprices it definitionally: `(C.comap Sum.inl).query o = C.query (.inl o)` by `rfl`.
 
 ---
 
@@ -331,7 +331,7 @@ theorem ProbTriple.of_uniform (hC : C.Admissible) (h : UTriple S C P c Q T D M) 
 ## 5. Lifting and transfer (R5)
 
 ```lean
-/-- A sub-oracle view: injective port map, matching interface, state lens, step law. -/
+/-- A sub-oracle view: injective oracle map, matching interface, state lens, step law. -/
 structure Embed (S : OSpec ι) (I : Impl ι σ w) (S' : OSpec κ) (J : Impl κ ρ w) where
   e       : ι → κ
   inj     : Function.Injective e
@@ -380,7 +380,7 @@ How each R5 scenario reads:
 1. **A subroutine over a subset of oracles.** Prove `c : Stmt ι w` once against `(S, I)`, for all `C`. In the game, use `c.mapO e` with `Embed` into the game world, then `ProbTriple.lift`.
    - For a sum world this is `Embed.inl`, one term, and the frame says the other oracles' state is untouched.
    - For nested worlds, compose with `Embed.trans`.
-   - For joint worlds (an adversary sharing the RO state), give a lens onto the RO component. The step law holds for the RO ports, so the same theorem applies.
+   - For joint worlds (an adversary sharing the RO state), give a lens onto the RO component. The step law holds for the RO oracles, so the same theorem applies.
 2. **No oracles.** Use `c : Stmt Empty w` (or `toEmpty` of a `QueryFree` program) with `Embed.ofEmpty`, or `ProbTriple.of_triple` directly. Legacy deterministic Caliper code enters through `Triple.of_legacy` (§8).
 3. **Tape only, inside an RO game.** This is case 1 with `I = uniformImpl` and `J = lazyRO k`.
 4. **A changed implementation.**
@@ -409,7 +409,7 @@ theorem run_mono     : f ≤ g → run S C H f c s st = some r → run S C H g c
 
 ## 7. Cost rule (R4) and memory
 
-**The rule.** `query o dsts args` costs `C.query o`, default 1 and at least 1 under `Admissible`. It has net and peak memory change 0. The table entry is indexed by the port, which is syntax, and never by the machine state, the oracle state, the answer or the implementation.
+**The rule.** `query o dsts args` costs `C.query o`, default 1 and at least 1 under `Admissible`. It has net and peak memory change 0. The table entry is indexed by the oracle, which is syntax, and never by the machine state, the oracle state, the answer or the implementation.
 
 **Consequences:**
 - `straight_time_eq` and `staticTime?` treat a query as straight-line, with static time `C.query o`.
@@ -418,28 +418,28 @@ theorem run_mono     : f ≤ g → run S C H f c s st = some r → run S C H g c
 - `wp_withCostModel` shows that neither programs nor implementations can observe elapsed time. An implementation's signature takes no time and no `C`, and the logic never runs implementations in an effectful monad.
 
 **What stops smuggling:**
-1. *Per-call I/O is fixed by the interface* (G1). There are no buffer arguments. Hashing `n` words takes about `n/k` calls to a fixed-arity compression or absorb port, plus the loads, each priced. Large calibrated ports satisfy `OCost.HonestFor S k`: `dom + cod ≤ k · C.query o`.
-2. *Internal work is a declared assumption, classified per port:*
+1. *Per-call I/O is fixed by the interface* (G1). There are no buffer arguments. Hashing `n` words takes about `n/k` calls to a fixed-arity compression or absorb oracle, plus the loads, each priced. Large calibrated oracles satisfy `OCost.HonestFor S k`: `dom + cod ≤ k · C.query o`.
+2. *Internal work is a declared assumption, classified per oracle:*
    - **Ideal.** RO, ideal cipher, GGM, black-box adversary. The call count *is* the measure; no lowering exists.
    - **Calibrated.** An AES block, a fixed-curve op, the RNG. `C.query o := ⌈K_o / c⌉` from the lowering table, so today's contract `real ≤ c·t` holds verbatim.
    - **Substituted.** Caliper code inlined by the linking theorem (§12), where cost is counted for real.
 
-   The classification is recorded per port in the new docs page and in `docs/05-limitations.md` at Phase 2.
+   The classification is recorded per oracle in the new docs page and in `docs/05-limitations.md` at Phase 2.
 3. *Oracle-held memory is measurable rather than free* (G13):
    ```lean
    structure Impl.SizeBounded (I : Impl ι σ w) (size : σ → ℕ) (growth : ι → ℕ) : Prop where
      step : ∀ o x st a st', I o x st (some (a, st')) ≠ 0 → size st' ≤ size st + growth o
    theorem trace_size_le (h : I.SizeBounded size g) : trace I σ₀ τ σ' ≠ 0 → size σ' ≤ size σ₀ + (τ.map (g ∘ Query.o)).sum
    ```
-   Together with `wpT` query counts, this bounds an RO table's or a snapshot store's footprint by `Σ_o growth o · E[#calls_o]`. "Pure-Caliper" memory claims require growth-0 ports.
+   Together with `wpT` query counts, this bounds an RO table's or a snapshot store's footprint by `Σ_o growth o · E[#calls_o]`. "Pure-Caliper" memory claims require growth-0 oracles.
 
-   A combined memory judgment (program memory plus oracle footprint) is an open question (§13). Snapshot copies are priced through `C.query save`: set it to the snapshot size bound, which per-port pricing makes possible.
+   A combined memory judgment (program memory plus oracle footprint) is an open question (§13). Snapshot copies are priced through `C.query save`: set it to the snapshot size bound, which per-oracle pricing makes possible.
 4. *Query counts.* `queries o τ := (τ.filter (·.o = o)).length` and `E[#calls_o] = wpT … (fun τ _ _ => queries o τ)`. `wpT_seq` composes them, which gives the q_H and q_A of birthday and programming-collision bounds.
 
 **Lowering (new rows in the compilation contract).**
-- `query o dsts args` lowers to marshalling `dom o` words into fixed ABI argument slots, a direct `call oracle_o` (ports are static, so there is no dynamic dispatch), and unmarshalling `cod o` words into `dsts`. That is `O(dom + cod)` instructions plus the body. `dsts.Nodup` makes the write-back unambiguous.
+- `query o dsts args` lowers to marshalling `dom o` words into fixed ABI argument slots, a direct `call oracle_o` (oracles are static, so there is no dynamic dispatch), and unmarshalling `cod o` words into `dsts`. That is `O(dom + cod)` instructions plus the body. `dsts.Nodup` makes the write-back unambiguous.
 - Per lowerable oracle the row gives a constant `K_o` instructions and `M_o` words of persistent state: tape = RNG/CSPRNG buffer, AES-NI block, fixed-size hash block, fixed-group op.
-- Ideal ports have no lowering; a backend rejects calls to them.
+- Ideal oracles have no lowering; a backend rejects calls to them.
 
 ---
 
@@ -493,7 +493,7 @@ Plan for `uniform_adequacy`, from D's §11 (1–2 days):
 
 ## 9. Instance catalogue (R3)
 
-| Oracle | Ports (dom → cod) | Hidden state σ | Implementation | Notes |
+| Interface | Oracles (dom → cod) | Hidden state σ | Implementation | Notes |
 |---|---|---|---|---|
 | **Uniform tape** | `rand : 0 → 1` | `Unit` | `uniformImpl` | `trace_uniform` proved. `uniformCursor` (σ = ℕ) is the exact adequacy target |
 | Fixed tape | same | `ℕ` (old `tapePos`) | `tapeD tape : DImpl` | executable; `retryZero` replay by `decide` |
@@ -505,11 +505,11 @@ Plan for `uniform_adequacy`, from D's §11 (1–2 days):
 | **GGM (Maurer)** | `setup : 0 → 0` (samples secret x), `gen : 0 → 1`, `pk : 0 → 1`, `op : 2 → 1`, `inv : 1 → 1`, `eq : 2 → 1` | `Option (ZMod p) × List (ZMod p)` (handle table) | handles are indices; invalid handle ⇒ `none` (fault) | Adversary sees handles and equality bits only |
 | GGM (Shoup) | `gen`, `op : 2ℓ → ℓ`, `inv` | `List (ZMod p × label)` | lazily sampled *injective* labels, uniform over unused labels | fixes D's with-collisions variant; arguments are about transcripts |
 | **Keyed AES** | `keygen : 0 → 0`, `enc : 2 → 2` (128-bit block) | `Option Key` | key sampled by `keygen` into σ (G11); `enc` runs any verified Lean AES | calibrated price (AES-NI). `pureD` for a fixed public key |
-| **Ideal cipher** | `enc`, `dec : 2 + 2 → 2` | per-key partial permutation table | lazily sampled, uniform over unused range; exhausted ⇒ `none` | two ports share one table |
+| **Ideal cipher** | `enc`, `dec : 2 + 2 → 2` | per-key partial permutation table | lazily sampled, uniform over unused range; exhausted ⇒ `none` | two oracles share one table |
 | **Rewindable adversary** | `start : n → 0`, `next : a → b`, `save : 0 → 1`, `restore : 1 → 0` | `AdvState Γ` = current config + snapshot list (+ steps counter) | `advImpl (A : AdvModel Γ w)` with `step : Γ → List Word → PMF (Γ × List Word)` | coins live in Γ (drawn at `start`, or lazily by logical step index with a coin table in Γ), so `restore` replays the same coins |
 
 **Adversaries and the RO: the relay pattern (G12).** The adversary model is RO-oblivious. Its `next` output is tagged as either an RO query `x` or a protocol message, and the extractor (a Caliper program) answers RO queries itself:
-- by calling `hash`/`program` on its own RO port;
+- by calling `hash`/`program` on its own RO interface;
 - or, after a rewind, by replaying logged answers from buffers it pays for and sampling fresh ones from the tape.
 
 The game world is then a plain sum `advImpl A ⊕ lazyRO ⊕ tape`, and subroutines lift with `Embed.inl`/`trans`. An adversary that must call the RO directly instead gets a joint world `σ = σRO × AdvState`, where the adversary step is interpreted against the RO component (VCVio's `simulateQ`). `Embed`'s lens onto `σRO` still lifts simulator subroutines proved against `lazyRO` alone.
@@ -517,11 +517,11 @@ The game world is then a plain sum `advImpl A ⊕ lazyRO ⊕ tape`, and subrouti
 **Adversary pricing:**
 - *Worst-case per step:* `C.query next := t_A`. The certified bound reads "own steps + t_A · #next", which is the standard reduction measure.
 - *Expected-time adversary:* keep a `steps` counter in `AdvState`. The bound `E[t] + E[steps]` is a `wp` observable that includes the correlation rewinding introduces. Proving it needs a state-dependent potential (`ProbTripleE`) over the recorded coins.
-- *`save`/`restore`:* priced per port by the snapshot size bound.
+- *`save`/`restore`:* priced per oracle by the snapshot size bound.
 - *An adversary written as Caliper code:* needs a resumption semantics or linking (§12).
 
 **Eager vs lazy, corrected (G11).** `ProbTriple` quantifies over *every* initial hidden state, so an eager oracle whose state *is* the sampled function gets worst-case semantics.
-- The convention is to sample keys, secrets and functions through a setup port or lazily.
+- The convention is to sample keys, secrets and functions through a setup oracle or lazily.
 - The equivalence lives in the initial-distribution judgment:
   ```lean
   noncomputable def wpInit (μ₀ : PMF σ) … f := ∑' σ₀, μ₀ σ₀ * wp S I C c s σ₀ f
@@ -572,7 +572,7 @@ The alternative layout is modules under `Caliper/Oracle/` with one `import` line
 | `Tape.lean` | `RandomFree` becomes `QueryFree`/`UsesOnly`. `withCostModel` now preserves the transcript. `tapePos_*` lemmas become `tapeD` state lemmas. `withTape` becomes "transcript-determined"; `run_complete`/`run_mono` are ported. |
 | `Triple.lean` | Survives verbatim on query-free code (`Triple S C`), plus `TripleD`. Frame rules, `whileNZ_measure`, Time/SpaceTriple are ported mechanically. |
 | `Liveness.lean`, `Render.lean`, `Builder.lean` | A query reads `args` and writes `dsts`. Render prints `d₁,…,dₙ ← o(a₁,…)` with `[ToString ι]`. Builder gets `Build ι w`, `Build.query S o args : Build ι w (List Reg)` (fresh dsts of length `S.cod o`) and `[HasTape ι]` for `rand`. |
-| `W64.lean`, `Corpus`, `Examples.lean` | `Caliper64 := w = 64, ι := TapeOp` by default. Examples need port annotations in a few places. |
+| `W64.lean`, `Corpus`, `Examples.lean` | `Caliper64 := w = 64, ι := TapeOp` by default. Examples need oracle annotations in a few places. |
 
 **Phase 2: the probability switch.**
 
@@ -583,7 +583,7 @@ The alternative layout is modules under `Caliper/Oracle/` with one `import` line
 | `Probability.lean`, `PMF.lean`, `Geometric.lean` | Unchanged. `runTimePMF` gets a `wp` counterpart via Kraft. |
 | `Retry.lean` | `retryZero` is re-proved with the Park rule (shorter), or transported by `of_legacy`. |
 | `CaliperExamples/Composition.lean`, `CaliperExamples/Retry.lean` | Statements keep their numbers (5, 4, …). |
-| `docs/` | New `07-oracles.md`. `04-compilation.md` gains the query row and the K_o/M_o oracle table. `05-limitations.md` gains the port-classification and oracle-memory paragraphs. `06-randomness.md` points at the tape instance. |
+| `docs/` | New `07-oracles.md`. `04-compilation.md` gains the query row and the K_o/M_o oracle table. `05-limitations.md` gains the oracle-classification and oracle-memory paragraphs. `06-randomness.md` points at the tape instance. |
 | CostModel | `rand` is removed; tape price is `C.query .rand`. |
 
 ---
@@ -608,12 +608,12 @@ The alternative layout is modules under `Caliper/Oracle/` with one `import` line
 
 ## 13. Open questions for the owner
 
-1. **Pricing.** Is a per-port table (default 1, calibratable) acceptable, or must every call be exactly one unit with calibration only via linking?
+1. **Pricing.** Is a per-oracle table (default 1, calibratable) acceptable, or must every call be exactly one unit with calibration only via linking?
 2. **Oracle memory.**
    - (a) Keep oracle-held state outside `D`/`M`, as with the tape today, with a documented limitation plus `SizeBounded` footprint lemmas.
    - (b) Add a combined memory judgment.
-   - (c) Forbid non-zero-growth ports in "pure Caliper" claims.
-3. **Initial oracle state.** Keep `ProbTriple`'s ∀-initial-state semantics, with setup ports for keys and functions as the convention, plus `ProbTripleInit μ₀` for eager presentations? Or make games carry an initial distribution by default?
+   - (c) Forbid non-zero-growth oracles in "pure Caliper" claims.
+3. **Initial oracle state.** Keep `ProbTriple`'s ∀-initial-state semantics, with setup oracles for keys and functions as the convention, plus `ProbTripleInit μ₀` for eager presentations? Or make games carry an initial distribution by default?
 4. **Adversary representation.** A Lean `AdvModel` (strategy with coins in its state), which is enough for extractor running-time bounds, or Caliper-code adversaries? The latter needs resumption semantics and linking.
 5. **Expected-time adversaries under rewinding.** Is worst-case per-step pricing (`t_A`) enough, or do you need expected-time adversaries with the rewinding correlation handled?
 6. **Prototype layout.** A separate `lean_lib CaliperOracle` (three lakefile lines), or `Caliper/Oracle/*` imported from `Caliper.lean`?
@@ -655,7 +655,7 @@ Build with `lake build CaliperOracle -j 2` (sketches take about 4 GB RSS). Gate 
 | 13 | Further rules | `CaliperOracle/Rules.lean` | `of_countable_cases` (transcript classes), `UTriple` + `of_uniform` (needs `Admissible`: depth ≤ T, induction with losslessness), register frame `ProbTriple.frame_reg` | medium (1 d) + hard (3 d) | nice-to-have (high value for reductions) |
 | 14 | Counting and memory | `CaliperOracle/Count.lean` | `queries o τ`, expected call counts via `wpT`, `Impl.SizeBounded`, `trace_size_le`, footprint corollary | easy–medium, 1.5 d | nice-to-have |
 | 15 | More instances | `CaliperOracle/Instances/{Group,GGM,Cipher,Adversary,ForkRO,Eager}.lean` | `pureD`, `zmodGroup`, `ggmMaurer` (with setup), `ggmShoup`, `keyedAES`, `idealCipher` (Option abort), `advImpl` with relay tags and save/restore, `forkRO`, `eagerRO` + `wpInit`/`ProbTripleInit` + `lazy_eager` | medium per instance (0.5–1 d); `lazy_eager` hard (3 d) | nice-to-have; rewinding-extractor example using a state-dependent Park potential is the most valuable |
-| 16 | Docs | `docs/07-oracles.md` (new file) | design summary, cost rule, port classification, lowering rows, limitations | easy, 0.5 d | nice-to-have |
+| 16 | Docs | `docs/07-oracles.md` (new file) | design summary, cost rule, oracle classification, lowering rows, limitations | easy, 0.5 d | nice-to-have |
 
 **Estimates:**
 - Critical path (steps 0–10): about 16–20 working days for one person, much of it porting already-proved sketch code.

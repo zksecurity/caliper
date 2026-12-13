@@ -4,9 +4,9 @@ import Caliper.Uniform
 /-!
 # Worked example: linking one half of a sum world
 
-`ProbTriple.link` end to end. A program `mixC` calls two ports, the tape (`inl`) and a
-`salt` port (`inr`, no argument, one answer word), and is specified once against the sum
-world `uniformImpl.sum saltIdeal`, where the salt is a fresh uniform word. The salt port is
+`ProbTriple.link` end to end. A program `mixC` calls two oracles, the tape (`inl`) and a
+`salt` oracle (`inr`, no argument, one answer word), and is specified once against the sum
+world `uniformImpl.sum saltIdeal`, where the salt is a fresh uniform word. The salt oracle is
 then implemented by Caliper code, `saltH`, which draws the salt from the tape itself:
 
 * `saltH_implements`: `saltH` implements `saltIdeal` in the tape world, at cost `1`, with
@@ -26,10 +26,10 @@ open Caliper
 
 variable {w : ℕ}
 
-/-- The salt port: no argument, one answer word. -/
+/-- The salt oracle: no argument, one answer word. -/
 def saltSpec : OSpec Unit := ⟨fun _ => 0, fun _ => 1⟩
 
-/-- The salt port's ideal world: a fresh uniform word per call. -/
+/-- The salt oracle's ideal world: a fresh uniform word per call. -/
 noncomputable def saltIdeal : Impl Unit Unit w :=
   fun _ _ _ => (uniformPMF w).map fun v => some ([v], ())
 
@@ -48,7 +48,7 @@ def saltH : Handler TapeOp Unit w := fun _ dsts _ => Stmt.rand (dsts.headD 0)
 /-- The program's registers are `0`, `1`, `2`; the handler needs no private state. -/
 abbrev F : Footprint := Footprint.above 3 0
 
-/-- **`saltH` implements the salt port** in the tape world: one draw per call, no memory. -/
+/-- **`saltH` implements the salt oracle** in the tape world: one draw per call, no memory. -/
 theorem saltH_implements (C : CostModel) :
     Implements tapeSpec uniformImpl C saltSpec saltIdeal (saltH (w := w)) F (fun _ _ => ())
       (fun _ => True) 1 0 where

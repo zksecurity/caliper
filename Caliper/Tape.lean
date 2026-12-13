@@ -1,18 +1,18 @@
 import Caliper.Core
 
 /-!
-# The tape port and query-free code
+# The tape oracle and query-free code
 
 The random tape is one oracle interface (`TapeOp`, `tapeSpec`, `Stmt.rand`, in `Core.lean`).
 This module holds what remains of the old tape machinery once the tape cursor has left the
 machine state:
 
-* **Fixed tapes are deterministic implementations.** `tapeD tape` answers the tape port
+* **Fixed tapes are deterministic implementations.** `tapeD tape` answers the tape oracle
   with `tape pos` and advances its hidden cursor `pos`. Replaying a transcript moves the
   cursor by exactly the number of draws (`replay_tapeD_cursor`), and a replay only
   depends on the tape words it read (`replay_tapeD_withTape`, the old `Exec.withTape`).
 * **The tape draw as a rule.** `Exec.rand`: one draw from any interface giving the tape
-  port arity `0 → 1`; `run_rand`: the interpreter's draw against `tapeD`.
+  oracle arity `0 → 1`; `run_rand`: the interpreter's draw against `tapeD`.
 * **Query-free code is oracle-independent.** Its runs have the empty transcript
   (`Exec.transcript_nil_of_queryFree`, in `Core.lean`), so they are runs against every
   interface (`Exec.respec_of_queryFree`), after any renaming (`Exec.mapO_of_queryFree`),
@@ -32,14 +32,14 @@ abbrev RandomTape (w : ℕ) := ℕ → Word w
 /-- A fixed tape for deterministic examples. -/
 def RandomTape.zero {w : ℕ} : RandomTape w := fun _ => 0
 
-/-- A fixed tape as a deterministic implementation of the tape port: the hidden state is
+/-- A fixed tape as a deterministic implementation of the tape oracle: the hidden state is
 the cursor, each draw answers the word under it and advances it. -/
 def tapeD (tape : RandomTape w) : DImpl TapeOp ℕ w := fun _ _ pos => some ([tape pos], pos + 1)
 
 @[simp] theorem tapeD_apply (tape : RandomTape w) (o : TapeOp) (x : List (Word w)) (pos : ℕ) :
     tapeD tape o x pos = some ([tape pos], pos + 1) := rfl
 
-/-- The tape port of `TapeOp` is its only port. -/
+/-- The tape oracle of `TapeOp` is its only oracle. -/
 @[simp] theorem hasTape_tapeOp : (HasTape.tape : TapeOp) = .rand := rfl
 
 /-- Replaying one more draw: the recorded answer must be the word under the cursor. -/
@@ -110,7 +110,7 @@ theorem replay_tapeD_withTape {tape : RandomTape w} {pos pos' : ℕ} {τ : Trans
 
 /-! ## The tape draw -/
 
-/-- One draw from a tape port of arity `0 → 1`: any answer word `v` lands in `d`, at
+/-- One draw from a tape oracle of arity `0 → 1`: any answer word `v` lands in `d`, at
 time `1`, memory-neutral. -/
 theorem Exec.rand [HasTape ι] (hd : S.dom HasTape.tape = 0) (hc : S.cod HasTape.tape = 1)
     {d : Reg} {s : State w} (v : Word w) :
@@ -147,13 +147,13 @@ theorem Exec.respec_of_queryFree {c : Stmt ι w} {s s' : State w} {τ : Transcri
     Exec S' C c s [] s' t d p :=
   h.respec (h.transcript_nil_of_queryFree hc) S'
 
-/-- A query-free run survives renaming the ports, into any interface. -/
+/-- A query-free run survives renaming the oracles, into any interface. -/
 theorem Exec.mapO_of_queryFree {c : Stmt ι w} {s s' : State w} {τ : Transcript ι w}
     {t : ℕ} {d p : ℤ} (h : Exec S C c s τ s' t d p) (hc : c.QueryFree) (e : ι → κ)
     (S' : OSpec κ) : Exec S' C (c.mapO e) s [] s' t d p :=
   (h.respec_of_queryFree hc (S'.comap e)).mapO e
 
-/-- A run with the empty transcript survives renaming the ports, into any interface. -/
+/-- A run with the empty transcript survives renaming the oracles, into any interface. -/
 theorem Exec.mapO_nil {c : Stmt ι w} {s s' : State w} {t : ℕ} {d p : ℤ}
     (h : Exec S C c s [] s' t d p) (e : ι → κ) (S' : OSpec κ) :
     Exec S' C (c.mapO e) s [] s' t d p :=
@@ -184,7 +184,7 @@ example : (run tapeSpec .unit (tapeD fun i => BitVec.ofNat 8 (i + 7)) 10
     (fun r => ((r.1.regs 0).toNat, (r.1.regs 1).toNat, r.2.1, r.2.2.1.length, r.2.2.2.1)) =
       some (7, 8, 2, 2, 2) := by decide
 
-/-- `retryZero` over the tape port, on a tape with three ones before the first zero: the
+/-- `retryZero` over the tape oracle, on a tape with three ones before the first zero: the
 cursor ends at 4, and the loop takes four draws plus four branch tests. -/
 example : (run tapeSpec .unit (tapeD fun i => if i < 3 then 1 else 0) 20
     (.whileNZ (Stmt.rand 0) 0 .skip : Stmt TapeOp 1) (State.init 1) 0).map

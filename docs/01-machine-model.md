@@ -45,7 +45,7 @@ Every word below the length is readable and writable, and a freshly allocated wo
 There is no tape and no cursor in the state.
 All input comes from oracle calls, and whatever state an oracle keeps (a tape cursor, a random-oracle table) lives in the hidden state of its implementation, outside the machine (see [Oracles](07-oracles.md)).
 
-The statement type is parametric in the port type `ι` of the oracle interface it calls, and is small enough to read directly:
+The statement type is parametric in the oracle type `ι` of the oracle interface it calls, and is small enough to read directly:
 
 ```lean
 inductive Stmt (ι : Type) (w : ℕ) where
@@ -66,8 +66,8 @@ inductive Stmt (ι : Type) (w : ℕ) where
 deriving Repr, Inhabited, BEq, DecidableEq
 ```
 
-`query o dsts args` sends the words in registers `args` to port `o` and writes the answer words into `dsts`; an interface `S : OSpec ι` fixes each port's argument and answer arity.
-A random draw is one call to the tape port: `Stmt.rand d` is `.query HasTape.tape [d] []`, and the tape world is `TapeOp` with `tapeSpec` (`rand : 0 → 1`).
+`query o dsts args` sends the words in registers `args` to oracle `o` and writes the answer words into `dsts`; an interface `S : OSpec ι` fixes each oracle's argument and answer arity.
+A random draw is one call to the tape oracle: `Stmt.rand d` is `.query HasTape.tape [d] []`, and the tape world is `TapeOp` with `tapeSpec` (`rand : 0 → 1`).
 Code that calls no oracle is written generically in `ι` and runs unchanged in every oracle world.
 
 `memResize` reads a length from a register; `memResizeI` carries it in the syntax as a word, so both can only set a length below $2^w$, which `memLen` reads back exactly.
@@ -130,7 +130,7 @@ structure CostModel where
 def CostModel.unit : CostModel := {}
 ```
 
-The table has no entry for oracle calls: a call costs exactly one time unit whatever the table, the port, the arguments or the implementation.
+The table has no entry for oracle calls: a call costs exactly one time unit whatever the table, the oracle, the arguments or the implementation.
 Oracles are computationally magic: what an implementation computes and the state it keeps are not accounted, and what is accounted is the number of calls, at most the running time (`Exec.length_le_time`).
 
 Observe that `memResize` is the resize *base*; `allocPerWord` supplies the size-dependent charge.
@@ -146,7 +146,7 @@ Consequences for the instruction set:
 
 ## Execution Judgments
 
-`Exec S C c s τ s' t d p` means that program `c`, starting in state `s`, terminates in `s'` with time $t$, net buffer-memory change $d$, and peak buffer-memory growth $p$, while its oracle calls (port, argument words, answer words) are exactly the transcript `τ`.
+`Exec S C c s τ s' t d p` means that program `c`, starting in state `s`, terminates in `s'` with time $t$, net buffer-memory change $d$, and peak buffer-memory growth $p$, while its oracle calls (oracle, argument words, answer words) are exactly the transcript `τ`.
 The judgment is indexed by the interface `S`, not by an implementation: it ranges over every answer of the right length, and an implementation decides which answers are likely ([Oracles](07-oracles.md)).
 For a fixed transcript the machine is deterministic (`Exec.deterministic`).
 Time is a natural number; the memory indices are integers, since shrinking or freeing a buffer can make the net change negative.

@@ -11,7 +11,7 @@ The first layer of the bridge. Nothing here adds an oracle to Caliper: Caliper s
 the tape, and the user-facing oracles on the VCVio side are VCVio's own handlers
 (`OracleSpec.randomOracle`, `cachingOracle`, user `QueryImpl`s).
 
-* **A word interface is a VCVio spec.** `S.toSpec w : OracleSpec (S.Q w)`: a query is a port
+* **A word interface is a VCVio spec.** `S.toSpec w : OracleSpec (S.Q w)`: a query is an oracle
   with exactly `S.dom o` argument words (VCVio's index = input convention), the answer a word
   vector of length `S.cod o`. One call moves `dom o + cod o` words, in the types.
 * **A Caliper `Impl` is a VCVio `QueryImpl`.** Up to currying, `Impl ι σ w` *is*
@@ -37,19 +37,19 @@ abbrev Vec (w n : ℕ) : Type := List.Vector (Word w) n
 
 /-! ## Interfaces -/
 
-/-- The query type of a word interface: a port and exactly `S.dom o` argument words. -/
+/-- The query type of a word interface: an oracle and exactly `S.dom o` argument words. -/
 abbrev _root_.Caliper.OSpec.Q (S : OSpec ι) (w : ℕ) : Type :=
   (o : ι) × Vec w (S.dom o)
 
-/-- **The VCVio spec of a Caliper interface.** Index = query (port and argument words), as
-everywhere in VCVio; the answer type is the word vector of the port's answer arity. -/
+/-- **The VCVio spec of a Caliper interface.** Index = query (oracle and argument words), as
+everywhere in VCVio; the answer type is the word vector of the oracle's answer arity. -/
 def _root_.Caliper.OSpec.toSpec (S : OSpec ι) (w : ℕ) : OracleSpec (S.Q w) :=
   OracleSpec.ofFn fun q => Vec w (S.cod q.1)
 
 @[simp] theorem toSpec_range (S : OSpec ι) (q : S.Q w) :
     (S.toSpec w).Range q = Vec w (S.cod q.1) := rfl
 
-/-- The untyped mirror of Caliper's `Impl`: a port with its argument list in, a list out. -/
+/-- The untyped mirror of Caliper's `Impl`: an oracle with its argument list in, a list out. -/
 def rawSpec (ι : Type) (w : ℕ) : OracleSpec (ι × List (Word w)) :=
   OracleSpec.ofFn fun _ => List (Word w)
 

@@ -1,15 +1,15 @@
 import CaliperVCVio.Bounds
 
 /-!
-# Per-port query bounds from exact counts
+# Per-oracle query bounds from exact counts
 
 VCVio's security theorems take per-oracle query budgets (`IsQueryBoundP`, e.g. Fiat–Shamir's
-`signHashQueryBound oa qS qH`). Every call costs exactly `1` (D1), so there are no per-port
-prices: the clock only gives the total bound `B` for every port (`denote_isQueryBoundP_clock`).
-**Tight** per-port budgets come from Caliper's exact call counts (`queries o τ`,
+`signHashQueryBound oa qS qH`). Every call costs exactly `1` (D1), so there are no per-oracle
+prices: the clock only gives the total bound `B` for every oracle (`denote_isQueryBoundP_clock`).
+**Tight** per-oracle budgets come from Caliper's exact call counts (`queries o τ`,
 `Caliper/Count.lean`): if every partial run (`Reaches`) and every complete run (`Exec`) of `c`
-from `s` makes at most `K` calls to port `o`, then **every path** of the denotation, successful
-or failing, makes at most `K` calls to `o` (`denote_isQueryBoundP_port`). The hypotheses are
+from `s` makes at most `K` calls to oracle `o`, then **every path** of the denotation, successful
+or failing, makes at most `K` calls to `o` (`denote_isQueryBoundP_oracle`). The hypotheses are
 statements about the program alone (no implementation), so a Caliper proof discharges them once
 for all oracle worlds.
 -/
@@ -23,7 +23,7 @@ open Caliper
 
 variable {ι : Type} {w : ℕ} {S : OSpec ι} {C : CostModel}
 
-/-- The trivial per-port bound: the clock bounds the calls to every port. -/
+/-- The trivial per-oracle bound: the clock bounds the calls to every oracle. -/
 theorem denote_isQueryBoundP_clock (p : S.Q w → Prop) [DecidablePred p] (n B : ℕ)
     (c : Stmt ι w) (s : State w) : IsQueryBoundP (denote S C n B c s).run p B := by
   rw [isQueryBoundP_iff_isChargeBound]
@@ -31,11 +31,11 @@ theorem denote_isQueryBoundP_clock (p : S.Q w → Prop) [DecidablePred p] (n B :
     (C := C) n B c s)
   exact h.mono_charge fun q => by split <;> simp
 
-section port
+section oracle
 variable [DecidableEq ι] (o : ι)
 
-/-- The predicate of calls to port `o`, on VCVio queries. -/
-abbrev atPort (q : S.Q w) : Prop := q.1 = o
+/-- The predicate of calls to oracle `o`, on VCVio queries. -/
+abbrev atOracle (q : S.Q w) : Prop := q.1 = o
 
 theorem queries_singleton (q : Query ι w) : queries o [q] = if q.o = o then 1 else 0 := by
   simp [queries_cons]
@@ -43,10 +43,10 @@ theorem queries_singleton (q : Query ι w) : queries o [q] = if q.o = o then 1 e
 theorem leaf_cpsP {γ : Type} {B cost : ℕ} {s s' : State w} {d p : ℤ} {c₀ : Stmt ι w}
     (he : Exec S C c₀ s [] s' cost d p)
     (k : Option (Res ι w) → OracleComp (S.toSpec w) γ) (N K : ℕ) (hKN : K ≤ N)
-    (hnone : IsQueryBoundP (k none) (atPort o) (N - K))
+    (hnone : IsQueryBoundP (k none) (atOracle o) (N - K))
     (hsome : ∀ τ r, Exec S C c₀ s τ r.1 r.2.1 r.2.2.1 r.2.2.2 →
-      IsQueryBoundP (k (some (τ, r))) (atPort o) (N - queries o τ)) :
-    IsQueryBoundP ((tick S B cost s' d p).run >>= k) (atPort o) N := by
+      IsQueryBoundP (k (some (τ, r))) (atOracle o) (N - queries o τ)) :
+    IsQueryBoundP ((tick S B cost s' d p).run >>= k) (atOracle o) N := by
   show IsQueryBoundP (pure _ >>= k) _ N
   rw [pure_bind]
   split
@@ -54,8 +54,8 @@ theorem leaf_cpsP {γ : Type} {B cost : ℕ} {s s' : State w} {d p : ℤ} {c₀ 
   · exact hnone.mono (by omega)
 
 theorem stop_cpsP {γ : Type} (k : Option (Res ι w) → OracleComp (S.toSpec w) γ) (N K : ℕ)
-    (hnone : IsQueryBoundP (k none) (atPort o) (N - K)) :
-    IsQueryBoundP ((stop S : Den S w (Res ι w)).run >>= k) (atPort o) N := by
+    (hnone : IsQueryBoundP (k none) (atOracle o) (N - K)) :
+    IsQueryBoundP ((stop S : Den S w (Res ι w)).run >>= k) (atOracle o) N := by
   show IsQueryBoundP (pure none >>= k) _ N
   rw [pure_bind]
   exact hnone.mono (by omega)
@@ -67,10 +67,10 @@ theorem denote_cpsP {γ : Type} : ∀ (n B : ℕ) (c : Stmt ι w) (s : State w)
     (k : Option (Res ι w) → OracleComp (S.toSpec w) γ) (N K : ℕ), K ≤ N →
     (∀ τ m, Reaches S C c s τ m → queries o τ ≤ K) →
     (∀ τ s' t d p, Exec S C c s τ s' t d p → queries o τ ≤ K) →
-    IsQueryBoundP (k none) (atPort o) (N - K) →
+    IsQueryBoundP (k none) (atOracle o) (N - K) →
     (∀ τ r, Exec S C c s τ r.1 r.2.1 r.2.2.1 r.2.2.2 →
-      IsQueryBoundP (k (some (τ, r))) (atPort o) (N - queries o τ)) →
-    IsQueryBoundP ((denote S C n B c s).run >>= k) (atPort o) N := by
+      IsQueryBoundP (k (some (τ, r))) (atOracle o) (N - queries o τ)) →
+    IsQueryBoundP ((denote S C n B c s).run >>= k) (atOracle o) N := by
   intro n
   induction n with
   | zero => intro B c s k N K _ _ _ hnone _; exact stop_cpsP o k N K hnone
@@ -109,17 +109,17 @@ theorem denote_cpsP {γ : Type} : ∀ (n B : ℕ) (c : Stmt ι w) (s : State w)
             (ans := List.replicate (S.cod o') 0) h.1 h.2.1 h.2.2.1 (by simp))
           rw [queries_singleton] at this
           simpa [ho] using this
-        refine (isQueryBoundP_query_bind_iff (p := atPort o) _ _ _).mpr ⟨?_, fun u => ?_⟩
+        refine (isQueryBoundP_query_bind_iff (p := atOracle o) _ _ _).mpr ⟨?_, fun u => ?_⟩
         · by_cases ho : o' = o
           · exact Or.inr (by have := hK ho; omega)
           · exact Or.inl ho
         · have hs := hsome _ (s.setRegs dsts u.toList, 1, 0, 0)
             (Exec.query (S := S) (C := C) (s := s) h.1 h.2.1 h.2.2.1 u.2)
           rw [queries_singleton] at hs
-          show IsQueryBoundP (k (some _)) (atPort o) _
+          show IsQueryBoundP (k (some _)) (atOracle o) _
           by_cases ho : o' = o
-          · simpa [atPort, ho] using hs
-          · simpa [atPort, ho] using hs
+          · simpa [atOracle, ho] using hs
+          · simpa [atOracle, ho] using hs
       · exact stop_cpsP o k N K hnone
     | seq c₁ c₂ =>
       simp only [denote, denoteWith, OptionT.run_bind, Option.elimM, bind_assoc]
@@ -214,17 +214,17 @@ theorem denote_cpsP {γ : Type} : ∀ (n B : ℕ) (c : Stmt ι w) (s : State w)
       · exact stop_cpsP o k (N - queries o τg) (K - queries o τg)
           (by simpa [show N - queries o τg - (K - queries o τg) = N - K by omega] using hnone)
 
-/-- **Tight per-port query bound from exact counts.** If every partial run (`Reaches`) and every
-complete run (`Exec`) of `c` from `s` makes at most `K` calls to port `o` (Caliper's
+/-- **Tight per-oracle query bound from exact counts.** If every partial run (`Reaches`) and every
+complete run (`Exec`) of `c` from `s` makes at most `K` calls to oracle `o` (Caliper's
 `queries o τ`), then every path of the denotation makes at most `K` calls to `o`: the shape of
 VCVio's per-oracle budgets (`IsQueryBoundP (·.1 = o) K`). Holds at every fuel and clock. -/
-theorem denote_isQueryBoundP_port (K : ℕ) (n B : ℕ) (c : Stmt ι w) (s : State w)
+theorem denote_isQueryBoundP_oracle (K : ℕ) (n B : ℕ) (c : Stmt ι w) (s : State w)
     (hR : ∀ τ m, Reaches S C c s τ m → queries o τ ≤ K)
     (hE : ∀ τ s' t d p, Exec S C c s τ s' t d p → queries o τ ≤ K) :
-    IsQueryBoundP (denote S C n B c s).run (atPort o) K := by
+    IsQueryBoundP (denote S C n B c s).run (atOracle o) K := by
   simpa using denote_cpsP (S := S) (C := C) o n B c s pure K K le_rfl hR hE trivial
     (fun _ _ _ => trivial)
 
-end port
+end oracle
 
 end CaliperVCVio

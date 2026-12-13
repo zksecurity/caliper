@@ -3,7 +3,7 @@ import VCVio.OracleComp.Constructions.BitVec
 import VCVio.OracleComp.Coercions.Add.Basic
 
 /-!
-# The tape port is VCVio's uniform sampler
+# The tape oracle is VCVio's uniform sampler
 
 The tape (`TapeOp`, `tapeSpec : rand : 0 → 1`) is the only oracle Caliper ships. On the VCVio
 side it is `$ᵗ BitVec w`, the canonical uniform sampler on `w`-bit words, as a `StateT Unit`
@@ -17,7 +17,7 @@ handler (`tapeHandler`). The identification:
 * the VCVio spec of a game with randomness is `unifSpec + S.toSpec w`, where VCVio's
   `[unifSpec ⊂ₒ unifSpec + S.toSpec w]` and its lawful version hold (`unifSpec_subSpec`).
 
-Caliper programs reach randomness only through the tape port; VCVio game code reaches it only
+Caliper programs reach randomness only through the tape oracle; VCVio game code reaches it only
 through `unifSpec`.
 -/
 
@@ -45,7 +45,7 @@ theorem toPMF_uniformSample_bitVec (w : ℕ) : toPMF ($ᵗ BitVec w) = uniformPM
   rw [hv, uniformPMF_apply]
   simp
 
-/-- **The tape port is VCVio's sampler.** On every well-formed call (no argument words), the
+/-- **The tape oracle is VCVio's sampler.** On every well-formed call (no argument words), the
 Caliper implementation of the tape handler is Caliper's stateless uniform sampler. -/
 theorem ofHandler'_tapeHandler (o : TapeOp) (x : List (Word w)) (st : Unit)
     (hx : x.length = tapeSpec.dom o) :
@@ -122,7 +122,7 @@ theorem tapeHandler_lossless : (ofHandler' tapeSpec (tapeHandler w)).Lossless ta
 
 /-! ## Randomness on the VCVio side -/
 
-/-- VCVio's randomness port sits inside every game spec `unifSpec + S.toSpec w`, lawfully:
+/-- VCVio's randomness oracle sits inside every game spec `unifSpec + S.toSpec w`, lawfully:
 the instances `seededFork`, `generateSeed` and the `ProbComp` lift need. -/
 theorem unifSpec_subSpec (S : OSpec ι) :
     Nonempty (unifSpec ⊂ₒ unifSpec + S.toSpec w) ∧

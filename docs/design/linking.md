@@ -44,7 +44,7 @@ covered by the axiom audit (`CaliperTest/Axioms.lean`):
   `subst_mapO`, `subst_subst`, `link_mapO_inl`/`inr`, `subst_unroll`, and `subst_of_queryFree`.
 - **Separation:** `Footprint`, `Footprint.above`, `AgreeOff`/`AgreeOn`, and `Stmt.Avoids` with its
   `Decidable` instance.
-- **Run level:** `CallSite`, `HandlerSafe`, `Exec.transfer` (port-free code is blind to the
+- **Run level:** `CallSite`, `HandlerSafe`, `Exec.transfer` (oracle-free code is blind to the
   footprint), `Exec.subst_sim`, `Stmt.Bound`, `Stmt.Bound.subst`, `Stmt.ResizeFree`. The tracking
   form `Exec.subst_sim_track` carries a ghost of the handler state along the abstract
   transcript (`HandlerTracks`, `Steps`). `HandlerTracks.of_dist` derives that ghost from the
@@ -82,7 +82,7 @@ Deviations from the text below:
 - **The rewind's memory is bounded, not computed.** `forkE_bound` bounds the rewind's memory by
   `0` instead of computing it exactly with `Exec.liveMem_eq`. The bounds are therefore net
   `2·TA + 2·DA` (instead of `2·TA + DA`) and peak `2·TA + max MA 0 + max DA 0`.
-- **One logging handler serves both ports.** `logH` is a single definition, indexed by
+- **One logging handler serves both oracles.** `logH` is a single definition, indexed by
   `logBuf`.
 - **Simpler cursor arithmetic.** `replayImpl` and `replayStep` use `List.getD`, which avoids
   dependent `if`s. `replayInv` bounds each cursor by its log's fill, not by
@@ -95,11 +95,11 @@ Deviations from the text below:
 - **`Implements.sum_pass` is stated over a stateless outer world** (`I : Impl ι Unit w`), from
   an implementation of `J` alone with abstraction `fun s _ => β s`, instead of the `comap`
   form of §3.3: a right call of `I.sum J` leaves the left state alone, while the expansion
-  may call the outer ports, so the outer state must be trivial.
+  may call the outer oracles, so the outer state must be trivial.
 - **`forkE_dist` reads the replay start off the record's log** (`replayOf L.2`, equal to
   `replayStart τ₁` along the support) and takes an observable `f v s'` of the first output
   and the final state, blind to the footprint.
-- **The example's hash port is a fresh-answer port**, the general forking lemma's answer
+- **The example's hash oracle is a fresh-answer oracle**, the general forking lemma's answer
   sequence (stateless, not argument-consistent), not a random oracle. The fork point is the
   last hash query, and the adversary's buffers must be empty at the start (the rewind
   frees them, resizing each to length 0).
@@ -130,15 +130,15 @@ Not done (open, no `sorry` anywhere):
 
 | Question | Decision |
 |---|---|
-| Primitive | Full substitution `Stmt.subst (h : Handler ι κ w) : Stmt κ w → Stmt ι w`. `Stmt.link` (keep the `ι` ports) is the case `Handler.sum Handler.pass h`. |
+| Primitive | Full substitution `Stmt.subst (h : Handler ι κ w) : Stmt κ w → Stmt ι w`. `Stmt.link` (keep the `ι` oracles) is the case `Handler.sum Handler.pass h`. |
 | Calling convention | Macro handlers `κ → List Reg → List Reg → Stmt ι w`, expanded at each call site from its `dsts` and `args`. No moves are charged. A fixed ABI is a derived handler (§1.4), not the primitive. |
 | Separation | `Footprint` (handler-private registers and buffers). The linked code satisfies `Stmt.Avoids F`, which is decidable and covers reads and writes. The handler's side is `HandlerSafe.writes`/`touches` per call site. |
 | What "implements" means | A functional abstraction `α : State w → σ → ρ` (handler-private machine state and `I`'s hidden state to `J`'s hidden state), plus an exact per-call pushforward equation stated with `wp` of the handler code, plus sure per-call facts: worst-case time `K`, net memory `0`, peak `≤ Mh`. |
 | Linking theorem | `ProbTriple.subst`: time `K · T`, net `D`, peak `M + Mh`. The sharp form is `T + (K-1)·N`, with `N` the expected number of calls. |
 | Hard lemma | One statement, `Implements.coupled`: a `Coupled` (two-sided) simulation along `LinkRel`, proved by one induction on `c`. |
-| Fixed-size logs | One generic ghost, `Impl.record J q`: `J` plus a per-port answer log that aborts when full. Its trace law is exact (`trace_record`), which gives both the budget and the logged contents. |
+| Fixed-size logs | One generic ghost, `Impl.record J q`: `J` plus a per-oracle answer log that aborts when full. Its trace law is exact (`trace_record`), which gives both the budget and the logged contents. |
 | Adversaries | Code `A : Stmt κ w` used through `A.Avoids`, `A.WellArity` and a worst-case `A.Bound` over every answer (time, net, peak). An extractor is a Lean function `Stmt κ w → Stmt ι w`. |
-| Rewinding | Run `A` again from the restored start state. Its coin port goes to a replaying handler and its hash port to a handler that replays answers before the fork and answers freshly from then on. Replay determinism comes from `Exec.coherent`. |
+| Rewinding | Run `A` again from the restored start state. Its coin oracle goes to a replaying handler and its hash oracle to a handler that replays answers before the fork and answers freshly from then on. Replay determinism comes from `Exec.coherent`. |
 | Memory (D2 versus D3) | Oracles stay magic. Handler code is counted: per-call scratch is `Mh`, and persistent handler buffers (logs, tables) are acquired (resized) by the extractor's own code, so they appear in its `D` and `M`. |
 
 ---
@@ -148,7 +148,7 @@ Not done (open, no `sorry` anywhere):
 ### 1.1 Handlers, substitution, linking
 
 ```lean
-/-- A macro handler: code over `ι` for each call site of a `κ` port, generated from the
+/-- A macro handler: code over `ι` for each call site of a `κ` oracle, generated from the
 call's destination and argument registers. -/
 abbrev Handler (ι κ : Type) (w : ℕ) := κ → List Reg → List Reg → Stmt ι w
 
@@ -159,7 +159,7 @@ def Handler.sum (h₁ : Handler μ ι w) (h₂ : Handler μ κ w) : Handler μ (
 
 /-- Replace every call site `dsts ← o(args)` by `h o dsts args`; homomorphic elsewhere. -/
 def Stmt.subst (h : Handler ι κ w) : Stmt κ w → Stmt ι w
-/-- Substitute handler code for the `κ` ports, keep the `ι` ports. -/
+/-- Substitute handler code for the `κ` oracles, keep the `ι` oracles. -/
 def Stmt.link (h : Handler ι κ w) (c : Stmt (ι ⊕ κ) w) : Stmt ι w :=
   c.subst (Handler.sum Handler.pass h)
 ```
@@ -181,7 +181,7 @@ theorem Stmt.subst_unroll (h : Handler ι κ w) (g b : Stmt κ w) (r : Reg) (n :
 ```
 
 The reasons for making `subst` the primitive:
-- most uses in D3 handle every port of the adversary (`forkE : Stmt AdvIdx w → Stmt TapeOp w`);
+- most uses in D3 handle every oracle of the adversary (`forkE : Stmt AdvIdx w → Stmt TapeOp w`);
 - `link` is one instance of it;
 - associativity (`subst_subst`) is what nested reductions need;
 - `subst_mapO` lets code lifted with `Embed`/`mapO` be linked afterwards with no new lemma.
@@ -206,7 +206,7 @@ proved correct. Handlers that read arguments copy them into private scratch firs
 ### 1.3 Why macros rather than a fixed ABI
 
 L2 made a fixed ABI the primitive: argument and result slot registers, one closed handler
-statement per port, and `marshal ;; h k ;; unmarshal` at each call. This design does not,
+statement per oracle, and `marshal ;; h k ;; unmarshal` at each call. This design does not,
 for four reasons:
 - The macro form is strictly more general, since an ABI handler is a macro (§1.4).
 - The ABI drags `Fits`/width, the marshalling frame lemmas and three windows of register
@@ -222,7 +222,7 @@ def Handler.ofABI (base width : ℕ) (body : κ → Stmt ι w) : Handler ι κ w
   fun k dsts args => Stmt.marshal base args ;; body k ;; Stmt.unmarshal (base + width) dsts
 ```
 
-Planned lemma `Implements.ofABI`: a closed per-port obligation on `body k`, stated on the
+Planned lemma `Implements.ofABI`: a closed per-oracle obligation on `body k`, stated on the
 slot registers, implies `Implements` for `Handler.ofABI base width body`, with
 `K = K_body + (dom + cod) · C.mov`. This is the route for large handlers (a random oracle
 in buffers with a scan loop), where a call-site-independent proof is worth the moves.
@@ -310,7 +310,7 @@ structure Implements (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (SJ : OSp
 How to read it:
 
 - **Randomized handlers, and handlers that call the outer oracles.** The equation is a `wp`
-  of the handler code in the world `I`, so handler code may call any `ι` port:
+  of the handler code in the world `I`, so handler code may call any `ι` oracle:
   - the tape: a handler that draws fresh coins;
   - the extractor's own RO: a log-and-forward handler.
 
@@ -346,9 +346,9 @@ theorem Implements.sum_pass {β : State w → ρ}
       (fun s σ₀ => (σ₀, β s)) Inv K Mh
 ```
 
-`sum_pass` covers the common case, where the handlers use ports with no shared state, for
+`sum_pass` covers the common case, where the handlers use oracles with no shared state, for
 example the stateless tape `uniformImpl`. When a handler and the linked code share a stateful
-outer port (both query the extractor's RO), use `subst` directly. The abstract world is then
+outer oracle (both query the extractor's RO), use `subst` directly. The abstract world is then
 a joint implementation of `S.sum SJ` on one table, and `α s σ₀` reads it from `σ₀`.
 
 ### 3.4 Bounded logs: `Impl.record`
@@ -358,11 +358,11 @@ implements `J` together with a log that aborts when full. The same ghost records
 answered, which the rewinding proof needs (§6.6).
 
 ```lean
-/-- The answers of a transcript, per port, in order. -/
+/-- The answers of a transcript, per oracle, in order. -/
 def ansLog [DecidableEq κ] (τ : Transcript κ w) : κ → List (List (Word w)) :=
   fun k => (τ.filter fun q => q.o = k).map (·.ans)
 
-/-- `J` with a per-port answer log of capacity `q` in its hidden state: a call to `k` with
+/-- `J` with a per-oracle answer log of capacity `q` in its hidden state: a call to `k` with
 `q k` answers logged aborts. -/
 noncomputable def Impl.record [DecidableEq κ] (J : Impl κ ρ w) (q : κ → ℕ) :
     Impl κ (ρ × (κ → List (List (Word w)))) w := fun k x st =>
@@ -585,7 +585,7 @@ wrapper (§8). The extractor runs `A`, rewinds it, and runs it again with the sa
 the same answers to every hash query before the *last* one. The last hash query and every
 later one get fresh answers.
 
-### 6.1 Ports, ideal worlds, layout
+### 6.1 Oracles, ideal worlds, layout
 
 ```lean
 inductive AdvIdx | coin | hash deriving DecidableEq, Repr
@@ -604,7 +604,7 @@ Layout, with `F := Footprint.above nR nB` and `1 ≤ nR`:
 ### 6.2 Handlers (world `tapeSpec`, `uniformImpl`)
 
 ```lean
-/-- First run: a fresh tape word, stored into the port's log at its fill index, which then
+/-- First run: a fresh tape word, stored into the oracle's log at its fill index, which then
 advances. The store faults exactly when the log is full. -/
 def logH (nR nB : ℕ) : Handler TapeOp AdvIdx w := fun k dsts _ =>
   Stmt.rand (dsts.headD 0) ;; .memStore (logBuf nB k) (fillReg nR k) (dsts.headD 0) ;;
@@ -648,7 +648,7 @@ buffer).
 ### 6.4 The two abstract oracles
 
 ```lean
-/-- Run 1's abstract oracle: fresh answers, logged per port, at most `TA` per port. -/
+/-- Run 1's abstract oracle: fresh answers, logged per oracle, at most `TA` per oracle. -/
 noncomputable abbrev logIdeal (TA : ℕ) := (advIdeal (w := w)).record (fun _ => TA)
 
 structure ReplaySt (w : ℕ) where
@@ -835,7 +835,7 @@ Fix the expected values with `#eval` first.
 | File | Contents | Source |
 |---|---|---|
 | `Caliper/Link.lean` (new; imports `Caliper.Loop`, `Caliper.Count`) | §1–§4: `Handler`, `subst`/`link` and their laws, `CallSite`, `Footprint`, `Avoids` (with a `Decidable` instance), `HandlerSafe`, `Exec.subst_sim`, `Stmt.Bound`, `Bound.subst`, `Exec.net_eq_zero_of_resizeFree`, `Impl.callExp`, `Implements`, `pass`, `sum_pass`, `Coupled`, `LinkRel`, `Implements.coupled`, `ProbTriple.subst'`/`subst`/`link`, `ansLog`, `Impl.record`, `trace_record`, `wpT_record`, `Exec.next_query_eq`, `Exec.agree_of_answers` | port the L1 sketch (namespace `Caliper`, `unitCalls C ↦ C`, `Mh : ℕ`), `Coupled` from L2, determinism from L2 |
-| `CaliperExamples/Fork.lean` (new; imports `Caliper.Link`, `Caliper.Uniform`, `Caliper.Tape`) | §6: ports, `advIdeal`, handlers, `setupF`/`midF`/`forkE`, `logH_implements`, `replayH_implements`, `forkE_bound`, `replayImpl`, `replayStart`, `forkE_dist`, `replay_fork_point`, and the `decide` demo | L1 sketch with the §6.2 and §6.6 fixes |
+| `CaliperExamples/Fork.lean` (new; imports `Caliper.Link`, `Caliper.Uniform`, `Caliper.Tape`) | §6: oracles, `advIdeal`, handlers, `setupF`/`midF`/`forkE`, `logH_implements`, `replayH_implements`, `forkE_bound`, `replayImpl`, `replayStart`, `forkE_dist`, `replay_fork_point`, and the `decide` demo | L1 sketch with the §6.2 and §6.6 fixes |
 | Axiom audit (wherever the folded test file lives) | `#print axioms` for `Implements.coupled`, `ProbTriple.subst`, `forkE_bound`, `forkE_dist`, `replay_fork_point`: only `propext`, `Classical.choice`, `Quot.sound` | — |
 
 ### 7.2 Order and estimates (one person)
@@ -902,11 +902,11 @@ passes.
 - an expected per-call cost;
 - the meter and potential for growing handler state;
 - an RO-consistency wrapper (an RO in buffers implementing
-  `(lazyRO k).record q`, linked under the adversary's hash port);
+  `(lazyRO k).record q`, linked under the adversary's hash oracle);
 - the forking-lemma probability bound on the abstract experiment (pure mathematics about
   `A`'s runs; mirror VCVio's `fork`);
 - a log-and-forward handler into the extractor's own `lazyRO` (`α s (u, T) = (T, logView s)`),
-  the first instance of `subst` with a stateful outer port.
+  the first instance of `subst` with a stateful outer oracle.
 
 **Not adopted from L2, and why:**
 - **A fixed ABI as the primitive:** see §1.3.

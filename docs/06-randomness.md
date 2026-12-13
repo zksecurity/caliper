@@ -3,9 +3,9 @@
 [Documentation](00-overview.md)
 
 Randomness is one oracle.
-The tape is the one-port interface `tapeSpec` (`rand : 0 → 1`), and `Stmt.rand d` is the call `.query HasTape.tape [d] []`: one word from the tape port into register `d`, at time `1`, memory-neutral.
+The tape is the one-oracle interface `tapeSpec` (`rand : 0 → 1`), and `Stmt.rand d` is the call `.query HasTape.tape [d] []`: one word from the tape oracle into register `d`, at time `1`, memory-neutral.
 The machine state has no tape and no cursor.
-What the tape *does* is an implementation of the port (see [Oracles](07-oracles.md)): a uniform sampler, or a fixed tape.
+What the tape *does* is an implementation of the oracle (see [Oracles](07-oracles.md)): a uniform sampler, or a fixed tape.
 No instruction can inspect, seek or rewind it.
 Elapsed cost is also unavailable to programs: `Exec.withCostModel` proves that changing prices preserves safe termination, the transcript, the final state, and both memory costs.
 
@@ -84,7 +84,7 @@ Deterministic subroutines enter through `ProbTriple.of_triple`.
 ## Unbounded Retry
 
 `retryZero r` draws until it sees zero.
-The loop itself is one line in [Retry.lean](../Caliper/Retry.lean), generic in the port type:
+The loop itself is one line in [Retry.lean](../Caliper/Retry.lean), generic in the oracle type:
 
 ```lean
 def retryZero [HasTape ι] (r : Reg) : Stmt ι w := .whileNZ (Stmt.rand r) r .skip

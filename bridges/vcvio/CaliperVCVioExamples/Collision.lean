@@ -11,7 +11,7 @@ oracle calls is assumed anywhere: a call costs one time unit, so the time bounds
 
 Scope: the random oracle is the program's only oracle, so its only randomness is the oracle's
 answers. Since every bound is uniform in `s`, an adversary's own coins can be supplied in `s`
-(averaging over them keeps the bound); an adversary that calls a tape port next to the random
+(averaging over them keeps the bound); an adversary that calls a tape oracle next to the random
 oracle (`Stmt (Unit ⊕ TapeOp) w`) is outside these statements, as is one with further oracles.
 VCVio's `ROMCRAdversary` has the same scope. The statements are Caliper `wp`s; `prEvent_success`
 turns them into VCVio `Pr` forms as in `RandomOracle.collide_prob_pr`.
@@ -52,16 +52,16 @@ abbrev N (w : ℕ) : ℝ≥0∞ := ((2 ^ w : ℕ) : ℝ≥0∞)
 abbrev Coll (cache : (CompSpec w).QueryCache) : Prop := CacheHasCollision cache
 
 /-- The run of a computation over the word interface against the random oracle, as a PMF. -/
-noncomputable def runRO' {β : Type} (t : OracleComp ((onePort 2 1).toSpec w) β)
+noncomputable def runRO' {β : Type} (t : OracleComp ((oneOracle 2 1).toSpec w) β)
     (cache : (CompSpec w).QueryCache) : PMF (Option (β × (CompSpec w).QueryCache)) :=
-  ((simulateQ (roImpl.toQueryImpl (onePort 2 1)) t).run cache).run
+  ((simulateQ (roImpl.toQueryImpl (oneOracle 2 1)) t).run cache).run
 
 /-- The probability that the run ends with a collision in the table. -/
-noncomputable def pColl {β : Type} (t : OracleComp ((onePort 2 1).toSpec w) β)
+noncomputable def pColl {β : Type} (t : OracleComp ((oneOracle 2 1).toSpec w) β)
     (cache : (CompSpec w).QueryCache) : ℝ≥0∞ :=
   (runRO' t cache).expect fun x => x.elim 0 fun p => ind (Coll p.2)
 
-theorem pColl_le_one {β : Type} (t : OracleComp ((onePort 2 1).toSpec w) β) (cache) :
+theorem pColl_le_one {β : Type} (t : OracleComp ((oneOracle 2 1).toSpec w) β) (cache) :
     pColl t cache ≤ 1 := by
   refine le_trans (PMF.expect_mono _ fun x => ?_) (le_of_eq (PMF.expect_const _ 1))
   rcases x with _ | ⟨_, c⟩
@@ -84,24 +84,24 @@ theorem fresh_coll_le {cache : (CompSpec w).QueryCache} (hnc : ¬Coll cache) {k 
     _ ≤ k := by exact_mod_cast hcard
 
 /-- One call, then the continuation. -/
-theorem runRO'_query_bind {β : Type} (q : (onePort 2 1).Q w)
-    (k : ((onePort 2 1).toSpec w).Range q → OracleComp ((onePort 2 1).toSpec w) β) (cache) :
-    runRO' (liftM (((onePort 2 1).toSpec w).query q) >>= k) cache =
-      ((roImpl () q.2.toList cache).map (shapeAns ((onePort 2 1).cod q.1))).bind fun o =>
+theorem runRO'_query_bind {β : Type} (q : (oneOracle 2 1).Q w)
+    (k : ((oneOracle 2 1).toSpec w).Range q → OracleComp ((oneOracle 2 1).toSpec w) β) (cache) :
+    runRO' (liftM (((oneOracle 2 1).toSpec w).query q) >>= k) cache =
+      ((roImpl () q.2.toList cache).map (shapeAns ((oneOracle 2 1).cod q.1))).bind fun o =>
         o.elim (PMF.pure none) fun p => runRO' (k p.1) p.2 := by
   unfold runRO'
   rw [simulateQ_bind, simulateQ_spec_query, StateT.run_bind, OptionT.run_bind, Option.elimM]
   rfl
 
-theorem pColl_query_bind {β : Type} (q : (onePort 2 1).Q w)
-    (k : ((onePort 2 1).toSpec w).Range q → OracleComp ((onePort 2 1).toSpec w) β) (cache) :
-    pColl (liftM (((onePort 2 1).toSpec w).query q) >>= k) cache =
+theorem pColl_query_bind {β : Type} (q : (oneOracle 2 1).Q w)
+    (k : ((oneOracle 2 1).toSpec w).Range q → OracleComp ((oneOracle 2 1).toSpec w) β) (cache) :
+    pColl (liftM (((oneOracle 2 1).toSpec w).query q) >>= k) cache =
       (roImpl () q.2.toList cache).expect fun z =>
-        (shapeAns ((onePort 2 1).cod q.1) z).elim 0 fun p => pColl (k p.1) p.2 := by
+        (shapeAns ((oneOracle 2 1).cod q.1) z).elim 0 fun p => pColl (k p.1) p.2 := by
   unfold pColl
   rw [runRO'_query_bind, PMF.expect_bind, PMF.expect_map]
   congr 1; funext z
-  rcases shapeAns ((onePort 2 1).cod q.1) z with _ | p
+  rcases shapeAns ((oneOracle 2 1).cod q.1) z with _ | p
   · simp
   · rfl
 
@@ -109,7 +109,7 @@ theorem pColl_query_bind {β : Type} (q : (onePort 2 1).Q w)
 most `m` calls: from a collision-free table whose keys fit in `k`, the run ends with a collision
 with probability at most `∑ j < m, (k + j) / 2^w`. This is VCVio's
 `prEvent_cacheCollision_run_le_sum_aux`, replayed for Caliper's PMF semantics. -/
-theorem pColl_le_sum {β : Type} (t : OracleComp ((onePort 2 1).toSpec w) β) :
+theorem pColl_le_sum {β : Type} (t : OracleComp ((oneOracle 2 1).toSpec w) β) :
     ∀ (m k : ℕ) (cache : (CompSpec w).QueryCache), IsTotalQueryBound t m → ¬Coll cache →
       (∃ S : Finset (Word w × Word w), S.card ≤ k ∧ ∀ x, cache x ≠ none → x ∈ S) →
       pColl t cache ≤ ∑ j ∈ Finset.range m, ((k + j : ℕ) : ℝ≥0∞) * (N w)⁻¹ := by
@@ -126,22 +126,22 @@ theorem pColl_le_sum {β : Type} (t : OracleComp ((onePort 2 1).toSpec w) β) :
     rw [pColl_query_bind]
     obtain ⟨⟨⟩, ⟨l, hl⟩⟩ := q
     rcases l with _ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩
-    · simp [onePort] at hl
-    · simp [onePort] at hl
+    · simp [oneOracle] at hl
+    · simp [oneOracle] at hl
     swap
-    · simp [onePort] at hl
+    · simp [oneOracle] at hl
     change (roImpl () [a, b] cache).expect _ ≤ _
     rw [roImpl_apply]
     obtain ⟨S, hSk, hSmem⟩ := hS
     cases hc : cache (a, b) with
     | some u =>
       simp only [PMF.expect_pure, shapeAns, List.length_singleton]
-      rw [dite_eq_left_of_eq_true (eq_true (show 1 = (onePort 2 1).cod () from rfl))]
+      rw [dite_eq_left_of_eq_true (eq_true (show 1 = (oneOracle 2 1).cod () from rfl))]
       exact (ih _ (m - 1) k cache (hrest _) hnc ⟨S, hSk, hSmem⟩).trans
         (Finset.sum_le_sum_of_subset (Finset.range_mono (Nat.sub_le m 1)))
     | none =>
       simp only [PMF.expect_map, expect_uniformPMF, shapeAns, List.length_singleton]
-      simp only [dite_eq_left_of_eq_true (eq_true (show 1 = (onePort 2 1).cod () from rfl)), Option.elim]
+      simp only [dite_eq_left_of_eq_true (eq_true (show 1 = (oneOracle 2 1).cod () from rfl)), Option.elim]
       set R := ∑ j ∈ Finset.range (m - 1), ((k + 1 + j : ℕ) : ℝ≥0∞) * (N w)⁻¹
       -- each answer: a new collision (at most `1`), or the induction at `k + 1`
       have hv : ∀ v : Word w, pColl (kont ⟨[v], rfl⟩) (cache.cacheQuery (a, b) v) ≤
@@ -185,13 +185,13 @@ event, not a probability conditioned on finishing) is at most `B (B - 1) / 2^(w+
 time unit, so the clock bounds the calls. -/
 theorem clock_coll_le (C : CostModel) (A : Stmt Unit w) (s : State w)
     (B : ℕ) :
-    wpT (onePort 2 1) roImpl C A s ∅ (fun _ r σ' => ind (r.2.1 ≤ B) * ind (Coll σ')) ≤
+    wpT (oneOracle 2 1) roImpl C A s ∅ (fun _ r σ' => ind (r.2.1 ≤ B) * ind (Coll σ')) ≤
       ((B * (B - 1) : ℕ) : ℝ≥0∞) / (2 * N w) := by
   classical
   rw [adequacy roImpl B A s ∅ (fun _ _ σ' => ind (Coll σ'))]
   refine iSup_le fun n => ?_
-  calc denoteLaw (onePort 2 1) C roImpl n B A s ∅ (fun _ _ σ' => ind (Coll σ'))
-      ≤ pColl (denote (onePort 2 1) C n B A s).run ∅ := by
+  calc denoteLaw (oneOracle 2 1) C roImpl n B A s ∅ (fun _ _ σ' => ind (Coll σ'))
+      ≤ pColl (denote (oneOracle 2 1) C n B A s).run ∅ := by
         unfold denoteLaw pColl PMF.expect
         refine tsum_le_tsum fun x => mul_le_mul_right ?_ _
         rcases x with _ | ⟨_ | ⟨τ, r⟩, σ'⟩
@@ -209,8 +209,8 @@ theorem clock_coll_le (C : CostModel) (A : Stmt Unit w) (s : State w)
 the oracle answers), the probability of terminating with a collision in the table is at most
 `T (T - 1) / 2^(w+1)`. Runs that never finish contribute nothing to either side. -/
 theorem coll_le_of_time (C : CostModel) (A : Stmt Unit w) (s : State w)
-    (T : ℕ) (hT : ∀ τ s' t d p, Exec (onePort 2 1) C A s τ s' t d p → t ≤ T) :
-    wp (onePort 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ')) ≤
+    (T : ℕ) (hT : ∀ τ s' t d p, Exec (oneOracle 2 1) C A s τ s' t d p → t ≤ T) :
+    wp (oneOracle 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ')) ≤
       ((T * (T - 1) : ℕ) : ℝ≥0∞) / (2 * N w) := by
   refine le_of_eq_of_le (wpT_congr fun τ r σ' he => ?_) (clock_coll_le C A s T)
   show ind (Coll σ') = ind (r.2.1 ≤ T) * ind (Coll σ')
@@ -223,11 +223,11 @@ about the worst case, is assumed. Under a `ProbTriple` (almost-sure termination)
 ordinary expected running time (`coll_le_of_probTriple`). -/
 theorem coll_le_of_expected (C : CostModel) (A : Stmt Unit w)
     (s : State w) (B : ℕ) :
-    wp (onePort 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ')) ≤
-      ((B + 1 : ℕ) : ℝ≥0∞)⁻¹ * wp (onePort 2 1) roImpl C A s ∅ (fun r _ => (r.2.1 : ℝ≥0∞)) +
+    wp (oneOracle 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ')) ≤
+      ((B + 1 : ℕ) : ℝ≥0∞)⁻¹ * wp (oneOracle 2 1) roImpl C A s ∅ (fun r _ => (r.2.1 : ℝ≥0∞)) +
         ((B * (B - 1) : ℕ) : ℝ≥0∞) / (2 * N w) := by
-  calc wp (onePort 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ'))
-      ≤ wp (onePort 2 1) roImpl C A s ∅ (fun r σ' =>
+  calc wp (oneOracle 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ'))
+      ≤ wp (oneOracle 2 1) roImpl C A s ∅ (fun r σ' =>
           ind (B < r.2.1) + ind (r.2.1 ≤ B) * ind (Coll σ')) := by
         refine wpT_mono fun _ r σ' => ?_
         show ind (Coll σ') ≤ ind (B < r.2.1) + ind (r.2.1 ≤ B) * ind (Coll σ')
@@ -241,8 +241,8 @@ theorem coll_le_of_expected (C : CostModel) (A : Stmt Unit w)
 `T / (B + 1) + B (B - 1) / 2^(w+1)` for every `B`. -/
 theorem coll_le_of_probTriple (C : CostModel) {A : Stmt Unit w}
     {P Q : State w → (CompSpec w).QueryCache → Prop} {T : ℝ≥0∞} {D M : ℤ}
-    (hA : ProbTriple (onePort 2 1) roImpl C P A Q T D M) {s : State w} (hs : P s ∅) (B : ℕ) :
-    wp (onePort 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ')) ≤
+    (hA : ProbTriple (oneOracle 2 1) roImpl C P A Q T D M) {s : State w} (hs : P s ∅) (B : ℕ) :
+    wp (oneOracle 2 1) roImpl C A s ∅ (fun _ σ' => ind (Coll σ')) ≤
       ((B + 1 : ℕ) : ℝ≥0∞)⁻¹ * T + ((B * (B - 1) : ℕ) : ℝ≥0∞) / (2 * N w) :=
   (coll_le_of_expected C A s B).trans (by gcongr; exact (hA s ∅ hs).2)
 
@@ -256,7 +256,7 @@ abbrev Checked (s : State w) (cache : (CompSpec w).QueryCache) : Prop :=
   cache (s.regs 1, s.regs 2) = some (s.regs 5) ∧ cache (s.regs 3, s.regs 4) = some (s.regs 6)
 
 theorem check_spec (C : CostModel) :
-    ProbTriple (onePort 2 1) roImpl C (fun _ _ => True) (check (w := w)) Checked 2 0 0 := by
+    ProbTriple (oneOracle 2 1) roImpl C (fun _ _ => True) (check (w := w)) Checked 2 0 0 := by
   have h₁ := ro_query (w := w) C (d := 5) (x := 1) (y := 2) (P := fun _ _ => True)
     (Q := fun s cache => cache (s.regs 1, s.regs 2) = some (s.regs 5))
     fun s _ _ u _ hu _ => by convert hu using 2 <;> simp
@@ -276,8 +276,8 @@ abbrev Wins (s : State w) : Prop := (s.regs 1, s.regs 2) ≠ (s.regs 3, s.regs 4
 
 /-- A win leaves a collision in the table, almost surely. -/
 theorem wins_le_coll (C : CostModel) (A : Stmt Unit w) (s : State w) :
-    wp (onePort 2 1) roImpl C (game A) s ∅ (fun r _ => ind (Wins r.1)) ≤
-      wp (onePort 2 1) roImpl C (game A) s ∅ (fun _ σ' => ind (Coll σ')) := by
+    wp (oneOracle 2 1) roImpl C (game A) s ∅ (fun r _ => ind (Wins r.1)) ≤
+      wp (oneOracle 2 1) roImpl C (game A) s ∅ (fun _ σ' => ind (Coll σ')) := by
   classical
   rw [wp, wp, game, wpT_seq, wpT_seq]
   refine wpT_mono fun _ r₁ σ₁ => ?_
@@ -294,8 +294,8 @@ theorem wins_le_coll (C : CostModel) (A : Stmt Unit w) (s : State w) :
         exact ⟨_, _, _, _, hw.1, h₁, h₂, heq_of_eq hw.2⟩
       · rw [ind_false hw]; exact zero_le
     · rw [ind_true hc]; exact (ind_le_one _).trans le_add_self
-  calc wpT (onePort 2 1) roImpl C check r₁.1 σ₁ (fun _ r₂ σ₂ => ind (Wins (seqOut r₁ r₂).1))
-      ≤ wp (onePort 2 1) roImpl C check r₁.1 σ₁ (fun r σ' =>
+  calc wpT (oneOracle 2 1) roImpl C check r₁.1 σ₁ (fun _ r₂ σ₂ => ind (Wins (seqOut r₁ r₂).1))
+      ≤ wp (oneOracle 2 1) roImpl C check r₁.1 σ₁ (fun r σ' =>
           ind (Coll σ') + ind (¬ (Checked r.1 σ' ∧ r.2.2.1 ≤ 0 ∧ r.2.2.2 ≤ 0))) :=
         wpT_mono fun _ r σ' => hle r σ'
     _ = _ := by rw [wp_add, hbad, add_zero]
@@ -304,8 +304,8 @@ theorem wins_le_coll (C : CostModel) (A : Stmt Unit w) (s : State w) :
 terminates having found a collision
 with probability at most `(T + 2)(T + 1) / 2^(w+1)`: no bound on its oracle calls is assumed. -/
 theorem game_le_of_time (C : CostModel) (A : Stmt Unit w) (s : State w)
-    (T : ℕ) (hT : ∀ τ s' t d p, Exec (onePort 2 1) C A s τ s' t d p → t ≤ T) :
-    wp (onePort 2 1) roImpl C (game A) s ∅ (fun r _ => ind (Wins r.1)) ≤
+    (T : ℕ) (hT : ∀ τ s' t d p, Exec (oneOracle 2 1) C A s τ s' t d p → t ≤ T) :
+    wp (oneOracle 2 1) roImpl C (game A) s ∅ (fun r _ => ind (Wins r.1)) ≤
       (((T + 2) * (T + 1) : ℕ) : ℝ≥0∞) / (2 * N w) := by
   refine (wins_le_coll C A s).trans (coll_le_of_time C _ s (T + 2) ?_)
   intro τ s' t d p he
@@ -320,8 +320,8 @@ theorem game_le_of_time (C : CostModel) (A : Stmt Unit w) (s : State w)
 collision with probability at most `(T + 2) / (B + 1) + B (B - 1) / 2^(w+1)`, for every `B`. -/
 theorem game_le_of_probTriple (C : CostModel) {A : Stmt Unit w}
     {P Q : State w → (CompSpec w).QueryCache → Prop} {T : ℝ≥0∞} {D M : ℤ}
-    (hA : ProbTriple (onePort 2 1) roImpl C P A Q T D M) {s : State w} (hs : P s ∅) (B : ℕ) :
-    wp (onePort 2 1) roImpl C (game A) s ∅ (fun r _ => ind (Wins r.1)) ≤
+    (hA : ProbTriple (oneOracle 2 1) roImpl C P A Q T D M) {s : State w} (hs : P s ∅) (B : ℕ) :
+    wp (oneOracle 2 1) roImpl C (game A) s ∅ (fun r _ => ind (Wins r.1)) ≤
       ((B + 1 : ℕ) : ℝ≥0∞)⁻¹ * (T + 2) + ((B * (B - 1) : ℕ) : ℝ≥0∞) / (2 * N w) := by
   have hG := (hA.conseq (Q' := fun _ _ => True) (fun _ _ h => h) (fun _ _ _ => trivial)
     le_rfl le_rfl le_rfl).seq (check_spec C)

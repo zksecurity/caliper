@@ -3,7 +3,7 @@ import Caliper.Retry
 /-!
 # Composing randomized subroutines
 
-A retrying caller makes an unbounded number of calls to the tape port. A callee then draws
+A retrying caller makes an unbounded number of calls to the tape oracle. A callee then draws
 once more. Its draw remains uniform, and expected costs add. The sampler is stateless
 (`uniformImpl`), so there is no cursor to hand from caller to callee.
 -/

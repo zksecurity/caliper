@@ -7,7 +7,7 @@ An example of a user-defined oracle: Caliper itself ships no oracles except the 
 this module shows how a user defines one (design of record `docs/design/oracles.md` §9). It
 is a *stateful randomized* oracle whose hidden state is a partial function table.
 
-* **Interface.** `ROIdx` has two ports. `hash : k → 1` maps a `k`-word input to one word.
+* **Interface.** `ROIdx` has two oracles. `hash : k → 1` maps a `k`-word input to one word.
   `program : k+1 → 1` takes an input and a value and answers a success flag. `roSpec k`
   records the arities, so a call with the wrong number of words has no `Exec` derivation
   at all (G1).
@@ -44,7 +44,7 @@ variable {w : ℕ}
 
 /-! ## The interface -/
 
-/-- The two ports of the programmable random oracle. -/
+/-- The two oracles of the programmable random-oracle interface. -/
 inductive ROIdx where
   /-- Evaluate the oracle at a `k`-word input; answers one word. -/
   | hash

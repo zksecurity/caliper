@@ -13,8 +13,8 @@ verdict register, mirroring the `Exec` rules (guard, test, body, repeat). `skip`
 renders as `skip`, since compiled code can contain genuine no-ops.
 
 An oracle call renders as `r<d₁>, …, r<dₙ> ← o(r<a₁>, …)`: answer registers first,
-then the port, then the argument registers (`o(…)` alone when there are no answer
-registers). Ports print through a supplied printer (`Stmt.renderWith`) or, by default,
+then the oracle, then the argument registers (`o(…)` alone when there are no answer
+registers). Oracles print through a supplied printer (`Stmt.renderWith`) or, by default,
 their `ToString` instance (`Stmt.render`), so the old `rand d` prints as `r<d> ← rand()`.
 
 The printer is for *reading* programs, builder output or compiled code. It is
@@ -25,10 +25,10 @@ namespace Caliper
 
 variable {ι : Type} {w : ℕ}
 
-/-- The tape port prints as `rand`. -/
+/-- The tape oracle prints as `rand`. -/
 instance : ToString TapeOp := ⟨fun | .rand => "rand"⟩
 
-/-- Deterministic code has no ports to print. -/
+/-- Deterministic code has no oracles to print. -/
 instance : ToString Empty := ⟨Empty.elim⟩
 
 /-- Assembly mnemonic of a unary operation. The zero tests render as `seqz`/`snez`,
@@ -50,14 +50,14 @@ def BinOp.mnemonic : BinOp → String
 private def pad (m : String) (n : ℕ) : String :=
   m ++ "".pushn ' ' (max 1 (n - m.length))
 
-/-- Render one oracle call `dsts ← o(args)`, with the port already printed. -/
+/-- Render one oracle call `dsts ← o(args)`, with the oracle already printed. -/
 private def renderQuery (o : String) (dsts args : List Reg) : String :=
   let regs (rs : List Reg) := String.intercalate ", " (rs.map (s!"r{·}"))
   let call := s!"{o}({regs args})"
   if dsts.isEmpty then call else s!"{regs dsts} ← {call}"
 
 /-- Render a statement as lines of canonical assembly (see the module docstring
-for the dialect), printing ports with `po`. Blocks indent their bodies by two spaces
+for the dialect), printing oracles with `po`. Blocks indent their bodies by two spaces
 per nesting level. -/
 def Stmt.renderWith (po : ι → String) : Stmt ι w → List String
   | .skip => ["skip"]
@@ -79,7 +79,7 @@ def Stmt.renderWith (po : ι → String) : Stmt ι w → List String
       "loop {" :: (g.renderWith po).map ("  " ++ ·) ++
       s!"  bifz r{c}" :: (body.renderWith po).map ("  " ++ ·) ++ ["}"]
 
-/-- Render a statement, printing ports with their `ToString` instance. -/
+/-- Render a statement, printing oracles with their `ToString` instance. -/
 def Stmt.render [ToString ι] (c : Stmt ι w) : List String :=
   c.renderWith toString
 
@@ -132,15 +132,15 @@ mem.resizei b0, 0
 #eval IO.println renderDemo.renderString
 
 /-! Oracle calls: a tape draw, a two-in/two-out call, and an answerless call, with
-ports printed by a supplied printer. -/
+oracles printed by a supplied printer. -/
 
-private inductive DemoPort where
+private inductive DemoOracle where
   | rand | hash | log
 
-private def DemoPort.name : DemoPort → String
+private def DemoOracle.name : DemoOracle → String
   | .rand => "rand" | .hash => "H" | .log => "log"
 
-private def queryDemo : Stmt DemoPort 64 :=
+private def queryDemo : Stmt DemoOracle 64 :=
   .query .rand [3] [] ;; .query .hash [4, 5] [0, 1] ;; .query .log [] [4]
 
 /--
@@ -149,7 +149,7 @@ r4, r5 ← H(r0, r1)
 log(r4)
 -/
 #guard_msgs in
-#eval IO.println (String.intercalate "\n" (queryDemo.renderWith DemoPort.name))
+#eval IO.println (String.intercalate "\n" (queryDemo.renderWith DemoOracle.name))
 
 /-- info: r7 ← rand() -/
 #guard_msgs in

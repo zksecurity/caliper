@@ -88,7 +88,7 @@ the new table records for the pair, and every entry already in the table is kept
 theorem ro_query (C : CostModel) {d x y : Reg} {P Q : State w → (CompSpec w).QueryCache → Prop}
     (hQ : ∀ s cache, P s cache → ∀ u cache', cache' (s.regs x, s.regs y) = some u →
       (∀ t v, cache t = some v → cache' t = some v) → Q (s.setReg d u) cache') :
-    ProbTriple (onePort 2 1) roImpl C P (.query () [d] [x, y]) Q 1 0 0 :=
+    ProbTriple (oneOracle 2 1) roImpl C P (.query () [d] [x, y]) Q 1 0 0 :=
   ProbTriple.query_of_lossless roImpl_lossless rfl rfl (List.nodup_singleton d)
     fun s st hP a st' ha _ => by
       obtain ⟨u, rfl, h₁, h₂⟩ := roImpl_support (a := s.regs x) (b := s.regs y) ha
@@ -97,7 +97,7 @@ theorem ro_query (C : CostModel) {d x y : Reg} {P Q : State w → (CompSpec w).Q
 /-- **Consistency**: hashing the same pair twice (`prog`: `r3 ← H(r1, r2); r4 ← H(r1, r2)`)
 gives the same word, with probability one, from every cache. Time `2`, no memory. -/
 theorem prog_consistent (C : CostModel) :
-    ProbTriple (onePort 2 1) roImpl C (fun _ _ => True) (prog (w := w))
+    ProbTriple (oneOracle 2 1) roImpl C (fun _ _ => True) (prog (w := w))
       (fun s _ => s.regs 3 = s.regs 4) 2 0 0 := by
   have h₁ := ro_query (w := w) C (d := 3) (x := 1) (y := 2) (P := fun _ _ => True)
     (Q := fun s cache => cache (s.regs 1, s.regs 2) = some (s.regs 3))
@@ -127,13 +127,13 @@ word with probability exactly `2^-w`. -/
 theorem collide_prob (C : CostModel) (s : State w) (cache : (CompSpec w).QueryCache)
     (hne : (s.regs 1, s.regs 2) ≠ (s.regs 5, s.regs 6))
     (h₁ : cache (s.regs 1, s.regs 2) = none) (h₂ : cache (s.regs 5, s.regs 6) = none) :
-    wp (onePort 2 1) roImpl C collide s cache (fun r _ => ind (r.1.regs 3 = r.1.regs 4)) =
+    wp (oneOracle 2 1) roImpl C collide s cache (fun r _ => ind (r.1.regs 3 = r.1.regs 4)) =
       ((2 ^ w : ℕ) : ℝ≥0∞)⁻¹ := by
   classical
   have hq : ∀ (d x y : Reg) (s' : State w) (c' : (CompSpec w).QueryCache)
       (g : Transcript Unit w → Outcome w → (CompSpec w).QueryCache → ℝ≥0∞),
-      wpT (onePort 2 1) roImpl C (.query () [d] [x, y]) s' c' g =
-        roImpl.callExp (onePort 2 1) () [s'.regs x, s'.regs y] c'
+      wpT (oneOracle 2 1) roImpl C (.query () [d] [x, y]) s' c' g =
+        roImpl.callExp (oneOracle 2 1) () [s'.regs x, s'.regs y] c'
           (fun a σ' => g [⟨(), [s'.regs x, s'.regs y], a⟩] (s'.setRegs [d] a, 1, 0, 0) σ') :=
     fun d x y s' c' g => wpT_query_callExp roImpl s' c' rfl rfl (List.nodup_singleton d) g
   rw [wp, collide, wpT_seq, hq]
@@ -143,7 +143,7 @@ theorem collide_prob (C : CostModel) (s : State w) (cache : (CompSpec w).QueryCa
   unfold Impl.callExp
   simp only [setRegs_singleton, regs_setReg_ne _ _ (show (5 : Reg) ≠ 3 by decide),
     regs_setReg_ne _ _ (show (6 : Reg) ≠ 3 by decide)]
-  have hl : ∀ x : Word w, ind ([x].length = (onePort 2 1).cod ()) = 1 := fun _ => ind_true rfl
+  have hl : ∀ x : Word w, ind ([x].length = (oneOracle 2 1).cod ()) = 1 := fun _ => ind_true rfl
   have hc : ∀ x : Word w, (cache.cacheQuery (s.regs 1, s.regs 2) x) (s.regs 5, s.regs 6) = none :=
     fun x => (QueryCache.cacheQuery_of_ne _ _ (Ne.symm hne)).trans h₂
   simp only [hl, one_mul, roImpl_apply, hc, PMF.expect_map, Option.elim, seqOut,
@@ -161,8 +161,8 @@ theorem collide_prob (C : CostModel) (s : State w) (cache : (CompSpec w).QueryCa
 `B`, from machine state `s` and random-oracle cache `cache`. -/
 def runRO (c : Stmt Unit w) (n B : ℕ) (s : State w) (cache : (CompSpec w).QueryCache) :
     ProbComp (Option (Option (Res Unit w) × (CompSpec w).QueryCache)) :=
-  runVCV (onePort 2 1) (compW.impl (liftOpt (ro w))) (denote (onePort 2 1) CostModel.unit n B c s)
-    cache
+  runVCV (oneOracle 2 1) (compW.impl (liftOpt (ro w)))
+    (denote (oneOracle 2 1) CostModel.unit n B c s) cache
 
 /-- **Consistency, in VCVio**: under VCVio's `randomOracle`, the clock-`2` run of `prog`
 succeeds with `r3 = r4` with probability one. -/

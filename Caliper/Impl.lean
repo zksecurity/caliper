@@ -5,10 +5,10 @@ import Mathlib.Probability.ProbabilityMassFunction.Constructions
 # Oracle implementations and transcript weights
 
 The distributional layer of Caliper (design of record `docs/design/oracles.md` §3).
-`Exec` never mentions an oracle: it ranges over every answer. What an oracle *does* is an
-implementation, and its only contact with programs is the weight it gives a transcript.
+`Exec` never mentions an implementation: it ranges over every answer. What an oracle *does* is
+an implementation, and its only contact with programs is the weight it gives a transcript.
 
-* **Implementations are Lean functions (R1, G10).** `Impl ι σ w` maps a port, the argument
+* **Implementations are Lean functions (R1, G10).** `Impl ι σ w` maps an oracle, the argument
   words and a hidden state `σ` to a distribution over an answer and the next hidden state.
   `σ` is any type (no countability, no measurability). The answer is an `Option`: `none` is
   an *oracle abort* (G8), and its mass is lost exactly like the mass of a fault or of
@@ -24,7 +24,7 @@ implementation, and its only contact with programs is the weight it gives a tran
   Their total likelihood is at most one, for *every* implementation (`kraft`). Aborts only
   make the inequality looser: the `some`-mass of one step is at most one
   (`Impl.tsum_some_le_one`).
-* **Ports.** `Impl.comap` restricts an implementation along a port map, `Impl.sum` runs two
+* **Oracles.** `Impl.comap` restricts an implementation along an oracle map, `Impl.sum` runs two
   side by side on paired hidden states; `trace_comap` transports weights along a renaming.
 -/
 
@@ -60,7 +60,7 @@ theorem ind_mono {p q : Prop} (h : p → q) : ind p ≤ ind q := by
 
 /-! ## Implementations -/
 
-/-- A stateful randomized oracle implementation (R1): any Lean function from the call (port,
+/-- A stateful randomized oracle implementation (R1): any Lean function from the call (oracle,
 argument words) and the hidden state to a distribution over an answer and the next hidden
 state. `none` is an oracle abort (G8): its mass is lost, like a fault. -/
 abbrev Impl (ι σ : Type) (w : ℕ) := ι → List (Word w) → σ → PMF (Option (List (Word w) × σ))
@@ -69,11 +69,11 @@ abbrev Impl (ι σ : Type) (w : ℕ) := ι → List (Word w) → σ → PMF (Opt
 noncomputable def DImpl.toImpl (H : DImpl ι σ w) : Impl ι σ w :=
   fun o x st => PMF.pure (H o x st)
 
-/-- Restrict an implementation of the big interface to the ports in the image of `e`. -/
+/-- Restrict an implementation of the big interface to the oracles in the image of `e`. -/
 def Impl.comap (I : Impl κ σ w) (e : ι → κ) : Impl ι σ w := fun o => I (e o)
 
-/-- Two implementations side by side on paired hidden states: a call to a left port moves
-only the left state, a call to a right port only the right state. -/
+/-- Two implementations side by side on paired hidden states: a call to a left oracle moves
+only the left state, a call to a right oracle only the right state. -/
 noncomputable def Impl.sum (I : Impl ι σ w) (J : Impl κ ρ w) : Impl (ι ⊕ κ) (σ × ρ) w
   | .inl o, x, st => (I o x st.1).map (Option.map fun p => (p.1, (p.2, st.2)))
   | .inr o, x, st => (J o x st.2).map (Option.map fun p => (p.1, (st.1, p.2)))
@@ -271,7 +271,7 @@ theorem trace_append (I : Impl ι σ w) (σ₀ σ₂ : σ) (τ₁ τ₂ : Transc
     rw [tsum_comm]
     congr 1; funext σ₁; congr 1; funext σ₁'; ring
 
-/-- Weights transport along a port renaming. -/
+/-- Weights transport along an oracle renaming. -/
 theorem trace_comap (I : Impl κ σ w) (e : ι → κ) (σ₀ σ' : σ) (τ : Transcript ι w) :
     trace (I.comap e) σ₀ τ σ' = trace I σ₀ (τ.map (Query.map e)) σ' := by
   induction τ generalizing σ₀ with

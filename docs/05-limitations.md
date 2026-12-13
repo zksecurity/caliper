@@ -14,7 +14,7 @@ Stated plainly:
   Programs a higher-level language compiles to this machine typically also have other execution engines (a reference semantics, an interpreter).
   The cost theorems price the compiled Caliper artifact only, and the ratio between engines is not a constant: a step count certified here says nothing numerical about any other engine beyond whatever output-equality the compiler's own simulation theorem provides.
 - Oracle calls are priced at one unit, not by their work.
-  Oracles are computationally magic: a call costs exactly one time unit whatever the port, the arguments or the implementation, and what an implementation computes or stores is not accounted.
+  Oracles are computationally magic: a call costs exactly one time unit whatever the oracle, the arguments or the implementation, and what an implementation computes or stores is not accounted.
   A bound proved against an oracle is therefore a bound in calls plus Caliper steps; a concrete oracle is charged for real only by linking Caliper code in for it ([Oracles](07-oracles.md#linking-caliper-code-for-an-oracle)), or by an implementation argument about its routine ([Compilation](04-compilation.md#oracle-calls)).
 - Oracle state is outside the memory metric.
   The bounds `D` and `M` cover the program's buffers, and `regPeak` its registers; words a program parks in an oracle's hidden state (a random-oracle table, a log kept by an implementation) are free.

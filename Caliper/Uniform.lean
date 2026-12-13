@@ -5,11 +5,11 @@ import Caliper.ProbTriple
 
 The random tape is one implementation of the tape interface `tapeSpec` (`rand : 0 → 1`):
 there is no tape measure and no cursor in the machine state, only implementations of one
-port.
+oracle.
 
 * **Words.** `Word w` is a finite type with `2 ^ w` elements (`Word.card`), and
   `uniformPMF w` is the uniform law on it.
-* **Three implementations of one port.** `uniformImpl` (hidden state `Unit`) is the
+* **Three implementations of one oracle.** `uniformImpl` (hidden state `Unit`) is the
   stateless uniform sampler: independence of successive draws is a property of the
   implementation, so the cursor disappears. `uniformCursor` (hidden state `ℕ`) is the same
   sampler counting its calls. A fixed tape is the deterministic `tapeD tape` (`Tape.lean`),

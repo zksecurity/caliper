@@ -3,22 +3,22 @@
 [Documentation](00-overview.md)
 
 Caliper's machine is an oracle machine.
-`Stmt ι w` is parametric in the port type `ι` of an oracle interface, its one input instruction is the call `query`, and the random tape is one interface among many.
+`Stmt ι w` is parametric in the oracle type `ι` of an oracle interface, its one input instruction is the call `query`, and the random tape is one interface among many.
 This chapter describes what the Lean sources contain: the interface and call layer in [Core.lean](../Caliper/Core.lean), implementations and the expectation functional ([Impl.lean](../Caliper/Impl.lean), [WP.lean](../Caliper/WP.lean)), the program logic ([ProbTriple.lean](../Caliper/ProbTriple.lean), [Loop.lean](../Caliper/Loop.lean)), reuse across oracle worlds ([Lift.lean](../Caliper/Lift.lean)), the tape and the random oracle as instances ([Uniform.lean](../Caliper/Uniform.lean), [Tape.lean](../Caliper/Tape.lean), [RO.lean](../CaliperExamples/RO.lean)), call counting ([Count.lean](../Caliper/Count.lean)), and linking Caliper code in for an oracle ([Link.lean](../Caliper/Link.lean)).
 
-The original design note, [the oracle design](design/oracles.md), is historical: it describes a separate prototype library with per-port prices and oracle-memory accounting, both since dropped.
+The original design note, [the oracle design](design/oracles.md), is historical: it describes a separate prototype library with per-oracle prices and oracle-memory accounting, both since dropped.
 The linking layer follows [the linking design](design/linking.md).
 Four owner decisions fix the current shape:
 
-- **D1. Every call costs exactly 1.** There is no per-port price table; the call rule charges the literal `1`, and `CostModel` has no entry for calls.
+- **D1. Every call costs exactly 1.** There is no per-oracle price table; the call rule charges the literal `1`, and `CostModel` has no entry for calls.
 - **D2. Oracles are computationally magic.** What an implementation computes and the state it keeps are not accounted. What is accounted is the number of calls, at most the running time.
 - **D3. Adversaries are Caliper code.** Extractors, simulators and reductions are Caliper programs that run adversary code, answer its calls with their own code (linking) and rewind it by running it again with replayed answers.
 - **D4. One machine.** The oracle machine replaced the old `rand` instruction and the tape cursor in the machine state; there is no separate oracle library and no measure on infinite tapes.
 
 ## Interfaces and the Query Instruction
 
-An interface gives each port its argument and answer arity in words.
-The port type is a type parameter, so interfaces over sum types compose definitionally:
+An interface gives each oracle its argument and answer arity in words.
+The oracle type is a type parameter, so interfaces over sum types compose definitionally:
 
 ```lean
 structure OSpec (ι : Type) where
@@ -31,13 +31,13 @@ def OSpec.sum (S₁ : OSpec ι) (S₂ : OSpec κ) : OSpec (ι ⊕ κ) :=
   ⟨Sum.elim S₁.dom S₂.dom, Sum.elim S₁.cod S₂.cod⟩
 ```
 
-`query o dsts args` sends the words in registers `args` to port `o` and writes the answer words into `dsts`.
-Ports are syntax, exactly like registers and buffer names, so `UsesOnly`, `WellArity`, `Writes` and `Touches` are structural and decidable.
+`query o dsts args` sends the words in registers `args` to oracle `o` and writes the answer words into `dsts`.
+Oracles are syntax, exactly like registers and buffer names, so `UsesOnly`, `WellArity`, `Writes` and `Touches` are structural and decidable.
 A query reads `args`, writes `dsts`, and touches no buffer.
-`Stmt.mapO e` renames ports along `e : ι → κ`; it is a functor (`Stmt.mapO_id`, `Stmt.mapO_comp`).
+`Stmt.mapO e` renames oracles along `e : ι → κ`; it is a functor (`Stmt.mapO_id`, `Stmt.mapO_comp`).
 `Stmt.QueryFree` code can be retyped to `Stmt Empty w` (`Stmt.toEmpty`), and its runs are runs against every interface (`Exec.respec_of_queryFree`).
 
-The tape is the one-port interface `rand : 0 → 1`, and generic code draws through the class `HasTape ι`, which designates a tape port:
+The tape is the one-oracle interface `rand : 0 → 1`, and generic code draws through the class `HasTape ι`, which designates a tape oracle:
 
 ```lean
 inductive TapeOp where
@@ -56,9 +56,9 @@ An implementation returning an answer of the wrong length therefore produces a f
 `Stmt.WellArity` is the decidable static check on the first three: it rules out ill-shaped call sites ahead of time, and `Exec.not_query_of_not_wellArity` states that an ill-shaped call site has no run.
 The fourth premise is about the implementation, not the program, and no static check covers it: an implementation that answers a well-shaped call with a list of the wrong length still makes that run fault (the interpreter checks the length at every call).
 `Impl.Lossless` on well-shaped inputs excludes aborts and wrong answer lengths almost surely.
-One call to port `o` moves exactly `S.dom o + S.cod o` words (`Exec.query_arity`).
+One call to oracle `o` moves exactly `S.dom o + S.cod o` words (`Exec.query_arity`).
 
-A call costs exactly one time unit and is memory-neutral, whatever the cost table, the port, the words it moves or the implementation (D1).
+A call costs exactly one time unit and is memory-neutral, whatever the cost table, the oracle, the words it moves or the implementation (D1).
 Hence a run makes at most as many calls as its running time (`Exec.length_le_time`), and a bound proved for one oracle world keeps its value verbatim when the code is lifted into a bigger one: nothing is repriced.
 What an implementation does inside a call is free (D2): a hash, an ideal cipher or an adversary oracle is a black box whose price is the call.
 Concrete oracles are charged for real by linking Caliper code in for them (below), and that code is counted like any code.
@@ -100,7 +100,7 @@ The reference interpreter `run S C H fuel c s st` runs against a deterministic i
 
 ## Implementations
 
-An implementation is any Lean function from a call (port, argument words) and a hidden state `σ` to a distribution over an optional answer and the next hidden state:
+An implementation is any Lean function from a call (oracle, argument words) and a hidden state `σ` to a distribution over an optional answer and the next hidden state:
 
 ```lean
 abbrev Impl (ι σ : Type) (w : ℕ) := ι → List (Word w) → σ → PMF (Option (List (Word w) × σ))
@@ -111,7 +111,7 @@ abbrev DImpl (ι σ : Type) (w : ℕ) := ι → List (Word w) → σ → Option 
 `none` is an oracle abort; its mass is lost exactly like the mass of a fault or of divergence.
 `σ` is any type: there is no countability or measurability condition.
 `DImpl` is the executable deterministic fragment (fixed tapes, a real hash, a seeded sampler), and `DImpl.toImpl` its Dirac embedding.
-`Impl.comap` restricts an implementation along a port map, and `Impl.sum` runs two side by side on paired hidden states: a left call moves only the left state.
+`Impl.comap` restricts an implementation along an oracle map, and `Impl.sum` runs two side by side on paired hidden states: a left call moves only the left state.
 `Impl.Lossless S I` says that every well-formed call answers with an answer of the right length almost surely.
 
 An implementation's only contact with programs is the weight it gives a transcript:
@@ -166,7 +166,7 @@ def ProbTriple (S : OSpec ι) (I : Impl ι σ w) (C : CostModel) (P : State w �
 The first conjunct puts mass one on good outcomes, so faults, divergence and aborts have probability zero.
 The second bounds the expected running time.
 Assertions read the hidden oracle state through their second argument (the RO table, a tape cursor), which is how oracle-state facts thread through a proof; programs see that state only through answers.
-`ProbTriple` quantifies over every initial hidden state satisfying `P`, so keys and functions are sampled through setup ports or lazily rather than fixed in the initial state.
+`ProbTriple` quantifies over every initial hidden state satisfying `P`, so keys and functions are sampled through setup oracles or lazily rather than fixed in the initial state.
 `D` and `M` bound the program's own buffers; an implementation's hidden state is outside the memory metric (D2).
 
 The other judgments are:
@@ -231,7 +231,7 @@ A transcript of `k` one-word draws weighs `(2^w)⁻¹ ^ k` under `uniformImpl` (
 ## Lifting to a Bigger Oracle World
 
 A subroutine is proved once in the oracle world it uses, then reused in a world with more oracles.
-`Embed S I S' J` says that `(S, I)` sits inside `(S', J)`: an injective port map with matching arities, a lawful lens onto the part of `J`'s hidden state that `I` sees, and a step law:
+`Embed S I S' J` says that `(S, I)` sits inside `(S', J)`: an injective oracle map with matching arities, a lawful lens onto the part of `J`'s hidden state that `I` sees, and a step law:
 
 ```lean
 structure Embed (S : OSpec ι) (I : Impl ι σ w) (S' : OSpec κ) (J : Impl κ ρ w) where
@@ -260,7 +260,7 @@ theorem ProbTriple.lift (E : Embed S I S' J) {R : ρ → Prop}
   ProbTripleE.iff_probTriple.mp ((ProbTripleE.iff_probTriple.mpr h).lift E hR)
 ```
 
-`ProbTriple.lift_frame`, `frame_inl` and `frame_inr` are the framed cases; `ProbTripleE.lift` and `TripleD.lift` are the analogues for the other judgments, and `ProbTriple.mapO_iff` is exact transfer along a port renaming.
+`ProbTriple.lift_frame`, `frame_inl` and `frame_inr` are the framed cases; `ProbTripleE.lift` and `TripleD.lift` are the analogues for the other judgments, and `ProbTriple.mapO_iff` is exact transfer along an oracle renaming.
 Changing the implementation of one interface is data refinement: `ProbTriple.abstract` transfers a specification along a state abstraction whose pushforward is the abstract implementation, step by step (a counting sampler versus a stateless one).
 It does not cover an eagerly versus a lazily sampled random oracle.
 
@@ -271,7 +271,7 @@ The same file proves the game for any implementation of the RO interface meeting
 ## The Random Oracle
 
 [RO.lean](../CaliperExamples/RO.lean) implements a lazily sampled, programmable random oracle over `k`-word inputs.
-`roSpec k` has two ports: `hash : k → 1`, and `program : k + 1 → 1`, which takes an input and a value and answers a success flag.
+`roSpec k` has two oracles: `hash : k → 1`, and `program : k + 1 → 1`, which takes an input and a value and answers a success flag.
 The hidden state is a partial function table `Table w := List (Word w) → Option (Word w)`.
 `hash` answers a cached value, or samples a uniform word on a miss and caches it; `program` writes its value only at a fresh point (flag `1`) and otherwise leaves the table alone (flag `0`).
 The one-call consistency specification says that the table maps the input to the returned register, every other point is unchanged, and a cached point answers its cached value:
@@ -293,14 +293,14 @@ The table is oracle state: it is outside the memory metric, and a call costs one
 
 ## Counting Calls
 
-`queries o τ` counts the calls to port `o`, and its expectation is a transcript observable of `wpT`.
-Every call costs one unit, so surely a run makes at most as many calls as its running time (`Exec.length_le_time`, `Exec.queries_le_time`), and a time bound bounds the expected number of calls (`ProbTriple.expected_length_le`) and the expected number of calls to each port (`ProbTriple.expected_queries_le`): the `q_H`, `q_A` of a reduction.
+`queries o τ` counts the calls to oracle `o`, and its expectation is a transcript observable of `wpT`.
+Every call costs one unit, so surely a run makes at most as many calls as its running time (`Exec.length_le_time`, `Exec.queries_le_time`), and a time bound bounds the expected number of calls (`ProbTriple.expected_length_le`) and the expected number of calls to each oracle (`ProbTriple.expected_queries_le`): the `q_H`, `q_A` of a reduction.
 Oracle memory is not measured: words a program parks in an oracle's hidden state are free, like the oracle's own computation (D2).
 A space claim about Caliper code is a claim about its buffers and registers.
 
 ## Linking: Caliper Code for an Oracle
 
-[Link.lean](../Caliper/Link.lean) substitutes Caliper code for an oracle port, with spec and time transfer (D3).
+[Link.lean](../Caliper/Link.lean) substitutes Caliper code for an oracle, with spec and time transfer (D3).
 A handler gives code for each call site, and substitution is homomorphic except at calls:
 
 ```lean
@@ -325,18 +325,18 @@ theorem ProbTriple.subst (hI : Implements S I C SJ J h F α Inv K Mh) (hK : 1 �
 The pieces are:
 
 
-- **Handlers.** A handler `h : Handler ι κ w` is a macro: code over `ι` for each call site (port, destination registers, argument registers) of a `κ` port. `Stmt.subst h` replaces every call by its expansion; `Stmt.link h` on `Stmt (ι ⊕ κ) w` keeps the `ι` ports (`Handler.sum Handler.pass h`).
+- **Handlers.** A handler `h : Handler ι κ w` is a macro: code over `ι` for each call site (oracle, destination registers, argument registers) of a `κ` oracle. `Stmt.subst h` replaces every call by its expansion; `Stmt.link h` on `Stmt (ι ⊕ κ) w` keeps the `ι` oracles (`Handler.sum Handler.pass h`).
 - **Separation.** A `Footprint` names the handler-private registers and buffers (`Footprint.above nR nB`: everything at or above `nR`, `nB`). The linked code must satisfy the decidable `Stmt.Avoids F`, and every handler obligation is quantified over well-shaped call sites (`CallSite`).
 - **The sure half.** `HandlerSafe`: each expansion writes, outside the footprint, only its destinations, touches only private buffers, keeps the handler invariant, takes at most `K` time, is memory-neutral and peaks at most `Mh`. `Exec.subst_sim` projects every run of `c.subst h` to a run of `c`; `Exec.subst_sim_track` also carries a ghost of the handler state along the abstract transcript. Worst-case resources transfer by `Stmt.Bound.subst`: time `K · T`, net `D`, peak `M + Mh`.
 - **Implements.** `Implements` adds an abstraction `α` of the private state and the exact per-call equation: the law of the answer the expansion leaves in the destinations, with the abstraction afterwards, is one step of the abstract oracle (`Impl.callExp`). `Implements.pass`: calls implement themselves. `Implements.sum_pass`: over a stateless outer world, an implementation of `κ` extends to the sum handler that passes the outer calls through.
 - **The coupling.** `Implements.coupled`: the linked code against `I` and the original code against `J` are two-sidedly coupled along `LinkRel`, by one induction on the statement. Observables equal along the relation have equal expectations (`Coupled.eq`).
 - **Linking theorems.** `ProbTriple.subst` (expected time `K · T`, net `D`, peak `M + Mh`), `ProbTriple.subst'` (time `T + (K - 1) · N` with `N` the expected call count), and `ProbTriple.link` for sum worlds.
-- **Logs and adversaries.** `Impl.record J q` is `J` with a per-port answer log that aborts when full. An adversary's contract `Stmt.AdvContract` is worst-case resources over every answer and almost-sure termination against every lossless oracle; `AdvContract.probTriple` and `probTriple_record` turn it into the triples the linking theorem consumes.
+- **Logs and adversaries.** `Impl.record J q` is `J` with a per-oracle answer log that aborts when full. An adversary's contract `Stmt.AdvContract` is worst-case resources over every answer and almost-sure termination against every lossless oracle; `AdvContract.probTriple` and `probTriple_record` turn it into the triples the linking theorem consumes.
 - **Replay determinism.** `Exec.next_query_eq`, `Exec.agree_of_answers`: same answers, same questions.
 
 ### Worked example: linking a sum world
 
-[CaliperExamples/Linking.lean](../CaliperExamples/Linking.lean) specifies a program `mixC` over `TapeOp ⊕ Unit` once, against `uniformImpl.sum saltIdeal` (a fresh-salt port), implements the salt port by a tape draw (`saltH_implements`), lifts that with `Implements.sum_pass`, and obtains the spec of the tape-only program `mixC.link saltH` from `ProbTriple.link` (`mixC_link_spec`), with nothing about `mixC` re-proved.
+[CaliperExamples/Linking.lean](../CaliperExamples/Linking.lean) specifies a program `mixC` over `TapeOp ⊕ Unit` once, against `uniformImpl.sum saltIdeal` (a fresh-salt oracle), implements the salt oracle by a tape draw (`saltH_implements`), lifts that with `Implements.sum_pass`, and obtains the spec of the tape-only program `mixC.link saltH` from `ProbTriple.link` (`mixC_link_spec`), with nothing about `mixC` re-proved.
 
 ### Worked example: a rewinding extractor
 
@@ -375,7 +375,7 @@ The results are:
 - `toyA_fork_collision`: on a toy adversary whose output is `H(c) ⊕ H(input)` with the input hashed last, the two outputs agree with probability exactly `2^-8`. The extractor `noForkE` that runs `A` once and copies its output gets probability one (`noForkE_toyA_agree`), so `forkE`'s law differs from that of this copy-once extractor. The statistic alone does not separate rewinding from non-rewinding code (two fresh tape draws also agree with probability `2^-8`); the statement that the second run is a fork with a fresh answer at the fork point is `forkE_dist`.
 - `forkE_runs`, `forkE_forks`: support facts. Every terminating run consists of two runs of `A` from the same start, and for every hash query of the first run the second asks the same question after the same prefix. They also hold for a non-rewinding extractor; the distributional content is `forkE_dist`.
 
-Restrictions of the example: the `hash` port is a fresh-answer port (the general forking lemma's answer sequence, stateless and not argument-consistent), not a random oracle; the fork point is the last hash query, not an index chosen by the adversary; the adversary's buffers must be empty at the start, since the rewind frees them (resizes them to length 0) rather than restoring their contents; the first run contributes a single word (register `0`, saved in `nR + 6`), its other registers are restored and its buffers freed, and the observable is blind to the extractor's logs, so a fork answer is visible only through what the adversary writes to register `0`; and `hTA : TA + 1 < 2 ^ w` keeps the replay cursors from wrapping, and keeps the log length `TA` a word; it is stated on the time bound `TA` in cost units because `TA` is also the log length, a sufficient condition (only the call count plus one must fit in a word) that is harmless at `w = 64`.
+Restrictions of the example: the `hash` oracle is a fresh-answer oracle (the general forking lemma's answer sequence, stateless and not argument-consistent), not a random oracle; the fork point is the last hash query, not an index chosen by the adversary; the adversary's buffers must be empty at the start, since the rewind frees them (resizes them to length 0) rather than restoring their contents; the first run contributes a single word (register `0`, saved in `nR + 6`), its other registers are restored and its buffers freed, and the observable is blind to the extractor's logs, so a fork answer is visible only through what the adversary writes to register `0`; and `hTA : TA + 1 < 2 ^ w` keeps the replay cursors from wrapping, and keeps the log length `TA` a word; it is stated on the time bound `TA` in cost units because `TA` is also the log length, a sufficient condition (only the call count plus one must fit in a word) that is harmless at `w = 64`.
 
 ## What Is Proved
 
@@ -393,11 +393,11 @@ The old measure semantics and its adequacy theorems are gone with the measure: t
 - the worst-case-over-answers judgment `UTriple` with `ProbTriple.of_uniform`, and a bridge from fixed-tape triples for every tape to the uniform world (the old `of_forall_triple`);
 - further instances: a concrete group, the generic group model, keyed AES, an ideal cipher, an eager random oracle with an initial-distribution judgment and the lazy/eager equivalence;
 - a forking extractor over a lazily sampled random oracle with argument-consistent replay, an adversary-chosen fork index, a forking-lemma success bound, and adversaries that keep input in buffers across the rewind;
-- a theorem or example lifting generic `[HasTape ι]` code through an `Embed` whose port map is constantly `HasTape.tape`.
+- a theorem or example lifting generic `[HasTape ι]` code through an `Embed` whose oracle map is constantly `HasTape.tape`.
 
 ### Out of scope
 
-- No backend lowers oracle calls. The [Compilation Contract](04-compilation.md#oracle-calls) prices a call at one unit and makes no claim about its real cost; a concrete oracle is charged by linking Caliper code in for it, and ideal ports have no lowering at all.
+- No backend lowers oracle calls. The [Compilation Contract](04-compilation.md#oracle-calls) prices a call at one unit and makes no claim about its real cost; a concrete oracle is charged by linking Caliper code in for it, and ideal oracles have no lowering at all.
 - There is no relational or game-hop logic (identical-until-bad, real hash versus random oracle).
 - Caliper itself does not depend on VCVio. The connection is the separate package [bridges/vcvio](../bridges/vcvio/README.md): adequacy of the transcript semantics against VCVio's `simulateQ`, query bounds, `mapO` as `liftComp`, linking as substitution, and the tape as `$ᵗ BitVec w`.
 

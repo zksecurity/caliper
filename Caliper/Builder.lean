@@ -21,9 +21,9 @@ the layer for *writing* programs, a builder monad with
 * oracle calls (`Build.query`), whose answer registers are fresh, distinct and as many as
   the interface's answer arity. The argument count is the caller's to match: check
   `WellArity` (decidable) on the built program, as `ProbTriple.subst`/`link` require.
-  `Build.rand` is the tape draw for any port type with a tape (`HasTape`).
+  `Build.rand` is the tape draw for any oracle type with a tape (`HasTape`).
 
-The builder is generic in the port type `ι`, like the code it emits: deterministic
+The builder is generic in the oracle type `ι`, like the code it emits: deterministic
 subroutines are written once as `Build ι w α` and spliced into any oracle world.
 
 Everything here is generation-time only: `build` runs the monad and returns a plain
@@ -83,7 +83,7 @@ def freshRegs : ℕ → Build ι w (List Reg)
 def emit (c : Stmt ι w) : Build ι w Unit :=
   fun s => ((), { s with code := c :: s.code })
 
-/-- Call port `o` of the interface `S` on the argument registers `args`, placing the
+/-- Call oracle `o` of the interface `S` on the argument registers `args`, placing the
 answer in `S.cod o` fresh registers (returned in order). The answer registers are
 distinct by construction; the argument count is the caller's to match `S.dom o`. -/
 def query (S : OSpec ι) (o : ι) (args : List Reg) : Build ι w (List Reg) := do
@@ -353,7 +353,7 @@ end PairBuf
 
 /-! ## Pinned example: an oracle call
 
-Two inputs hashed by a two-in/two-out port: the answer registers are the next fresh
+Two inputs hashed by a two-in/two-out oracle: the answer registers are the next fresh
 names, and the emitted call is well-shaped for the interface by construction. -/
 
 private def hashSpec : OSpec Unit := ⟨fun _ => 2, fun _ => 2⟩
