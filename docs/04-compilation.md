@@ -5,7 +5,7 @@
 The intended contract is concrete: every `Stmt` instruction other than the oracle call `query` is implementable in a constant number of machine instructions on a 64-bit CPU.
 The goal is that an `Exec` derivation of cost `t` in the unit model corresponds to a real execution of at most `c · t` cycles,
 with `c` the maximum overhead across the instruction set.
-This is an implementation argument; there is no verified backend establishing it.
+This is an implementation argument: this repository contains no backend, and nothing measures `c` against hardware.
 Oracle calls are outside the table and treated in [Oracle Calls](#oracle-calls) below.
 
 That claim is relative to the built word width `w`: one `w`-word operation is a constant number of machine operations *for the `w` the code was built at*.
@@ -60,10 +60,6 @@ How a call lowers depends on the oracle behind its port:
   A statement proved against it is a statement about the ideal world.
   Realizing a uniform tape by an entropy source or a pseudorandom generator is outside the model, and so is the claim that the realization is close to the ideal law.
 
-No shipped backend consumes oracle calls.
-The RV64 test lowering ([CaliperTest/RV64.lean](../CaliperTest/RV64.lean)) rejects every `query`, tape draws included and also inside blocks, with the explicit error `queryUnsupported`; it is generic in the port type, so query-free code lowers at whatever port type it is used at.
-The differential suite therefore covers deterministic code only.
-
 ## Memory Hierarchy
 
 One further qualification: `c` is uniform over the memory hierarchy, so a `memLoad` costs the same whether it hits L1 or DRAM.
@@ -75,7 +71,6 @@ A backend realizes `memResize b n`/`memResizeI b n` as a zero-filling `realloc` 
 In Rust this is `Vec::resize(n, 0)` (optionally followed by `shrink_to_fit`); in C, `realloc` plus a `memset` of the new tail, with the length kept in the buffer descriptor.
 The work may be proportional to `n` (a copy of the surviving words and the zeroing of the new ones), which the `n · allocPerWord` charge pays for; `n = 0` releases the buffer.
 The transient space of a copying realloc, old and new region live together, is inside the certified profile: a resize's peak is the whole new length `n` above the footprint before it, so a backend may always copy.
-The RV64 test lowering (`CaliperTest/RV64.lean`) realizes it in place over preassigned per-buffer regions: a loop zeroes words `len .. n`, then `len ← n`; it is checked against the reference interpreter by the differential vectors, including a doubling vector (`grow_vec`) and a shrink-then-regrow one (`resize_shrink`) whose regrown words must read 0 although the arena still holds their old values.
 
 The formal definitions are in [Machine Model](01-machine-model.md#execution-judgments) and [Memory](02-memory.md).
 The distinction between the machine-checked bounds and this implementation argument is stated in [Limitations](05-limitations.md).

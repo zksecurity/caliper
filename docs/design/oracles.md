@@ -439,7 +439,7 @@ theorem run_mono     : f ≤ g → run S C H f c s st = some r → run S C H g c
 **Lowering (new rows in the compilation contract).**
 - `query o dsts args` lowers to marshalling `dom o` words into fixed ABI argument slots, a direct `call oracle_o` (ports are static, so there is no dynamic dispatch), and unmarshalling `cod o` words into `dsts`. That is `O(dom + cod)` instructions plus the body. `dsts.Nodup` makes the write-back unambiguous.
 - Per lowerable oracle the row gives a constant `K_o` instructions and `M_o` words of persistent state: tape = RNG/CSPRNG buffer, AES-NI block, fixed-size hash block, fixed-group op.
-- Ideal ports have no lowering. The RV64 backend reports "query to non-lowerable oracle unsupported", generalizing today's randomized-instruction error.
+- Ideal ports have no lowering; a backend rejects calls to them.
 
 ---
 

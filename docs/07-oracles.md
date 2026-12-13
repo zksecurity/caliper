@@ -397,7 +397,7 @@ The old measure semantics and its adequacy theorems are gone with the measure: t
 
 ### Out of scope
 
-- No backend consumes oracle calls: the RV64 lowering rejects `query` with an explicit error. The [Compilation Contract](04-compilation.md#oracle-calls) prices a call at one unit and makes no claim about its real cost; a concrete oracle is charged by linking Caliper code in for it, and ideal ports have no lowering at all.
+- No backend lowers oracle calls. The [Compilation Contract](04-compilation.md#oracle-calls) prices a call at one unit and makes no claim about its real cost; a concrete oracle is charged by linking Caliper code in for it, and ideal ports have no lowering at all.
 - There is no relational or game-hop logic (identical-until-bad, real hash versus random oracle).
 - Caliper itself does not depend on VCVio. The connection is the separate package [bridges/vcvio](../bridges/vcvio/README.md): adequacy of the transcript semantics against VCVio's `simulateQ`, query bounds, `mapO` as `liftComp`, linking as substitution, and the tape as `$ᵗ BitVec w`.
 

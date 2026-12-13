@@ -37,7 +37,7 @@ Stated plainly:
   The certified peak counts live buffer words, not the words an allocator has handed out.
   How far apart the two are depends on the allocator, not on a fixed factor: under a non-reclaiming bump arena every region a resize leaves behind is lost, so repeating `memResizeI b 1 ;; memResizeI b 0` `n` times has peak 1 but consumes `n` words, and growing a buffer one word at a time to `n` consumes `n(n+1)/2`.
   The bound that holds there is cumulative: the words allocated during a run are at most the running time when `1 ≤ allocPerWord`, since each resize to `n` is charged `n · allocPerWord`.
-  Fixed per-buffer regions, as in the RV64 test lowering, need the sum of the buffers' capacities, and `Vec::resize` keeps its capacity when it shrinks.
+  Fixed per-buffer regions need the sum of the buffers' capacities, and `Vec::resize` keeps its capacity when it shrinks.
   Only geometric growth with no frees keeps a copying bump arena within about twice the peak.
   A resize's peak is its whole new length, which covers a copying realloc holding the old and the new region at once; an in-place backend is over-approximated by up to the old length for that instant.
 - Generation-time staging is unpriced.
@@ -68,7 +68,7 @@ import Caliper.Core
 ## Caveats / Next Steps
 
 - Natural next steps: a performant runner beyond the reference interpreter, and refining the cost model toward a concrete backend.
-- No backend consumes oracle calls: the RV64 test lowering rejects every `query`, tape draws included, so randomized and oracle-calling programs are not covered by the differential tests.
+- No backend exists, so the per-instruction constants of the [Compilation Contract](04-compilation.md) are not checked against hardware, by tests or otherwise.
 - The probabilistic layer has its own open items (a bridge from fixed-tape triples for every tape to the uniform world, an eager random oracle, a general forking lemma); they are listed in [Oracles](07-oracles.md#limitations-and-open-questions).
 - A `Proc` record bundling `code`/`Pre`/`Post`/`time`/`space`/`spec` would package subroutines more tightly; the examples inline this pattern with plain `have`s for now.
 - Registers in the examples use fixed conventions (callee-clobbered scratch); a register-window or parameterized-register discipline is mechanical to add (distinctness side conditions close by `decide`).

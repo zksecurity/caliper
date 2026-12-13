@@ -445,8 +445,8 @@ def demo : Option (Word 64 × Word 64 × Word 64 × Word 64) :=
 #eval demo
 
 /-- Division by zero, Caliper semantics: `5 / 0 = 0`, `5 % 0 = 5`, and the
-recomposition identity still holds. RISC-V's `DIVU` returns all-ones here, so the
-lowering bridges that; `REMU` already matches. -/
+recomposition identity still holds. RISC-V's `DIVU` returns all-ones here, so a
+lowering to it must fix that up; `REMU` already matches. -/
 def demoZero : Option (Word 64 × Word 64 × Word 64) :=
   (runPure .unit 100 (code (ι := Empty) (w := 64))
       { State.init 64 with regs := fun r => if r = 0 then 5 else 0 }).map

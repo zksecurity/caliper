@@ -42,14 +42,15 @@ A Caliper program can easily be translated into RISC-V assembly.
 The only requirements are:
 
 - Register allocation and liveness analysis: Caliper has an infinite number of registers (each of which "cost" 1 memory), while the real CPU has a finite number of registers.
-- Supplying oracle answers: a call costs one unit whatever the oracle computes. A concrete oracle needs its own routine, or is linked in as Caliper code and then costs what that code costs; an ideal oracle (the uniform tape, a random oracle) has no lowering. The current RV64 test backend rejects every `query`, tape draws included.
+- Supplying oracle answers: a call costs one unit whatever the oracle computes. A concrete oracle needs its own routine, or is linked in as Caliper code and then costs what that code costs; an ideal oracle (the uniform tape, a random oracle) has no lowering.
 - Implementing a heap: Caliper can resize (a zero-filling realloc: allocate, grow, shrink, free) arrays of words of variable size, hence a heap must be implemented.
 
 Overall the goal of Caliper is that if a Caliper program can be proven to have computational cost $n$, 
 then a real RISC-V program can be written which executes in $c \cdot n$ instructions on any reasonable RISC-V CPU
-where $c$ is a small constant; roughly speaking we target $c < 10$ and have some tests with unicorn engine to sanity check this.
+where $c$ is a small constant; roughly speaking we target $c < 10$.
 Similarly, if a Caliper program can be proven to have memory cost $m$, 
 then a real RISC-V program can be written which uses $c \cdot m$ words of memory for a constant $c$; roughly speaking we target $c \ll 2$.
+These constants are design targets: there is no lowering in this repository, and nothing measures them against hardware.
 
 ## Why Not RISC-V?
 
